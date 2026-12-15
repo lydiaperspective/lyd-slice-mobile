@@ -282,7 +282,7 @@ fun UsbPrintScreen(
                                     .onFailure { connectionError = it.message ?: "Firmware query failed." }
                             }
                         }) { Text("Identify (M115)") }
-                        OutlinedButton(enabled = connected && printJob?.isActive != true, onClick = {
+                        OutlinedButton(enabled = connected && !isPrinting, onClick = {
                             scope.launch {
                                 runCatching { connection.queryTemperature() }
                                     .onSuccess { status = it.joinToString(" · ").take(400) }
@@ -299,14 +299,14 @@ fun UsbPrintScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("G-code file", style = MaterialTheme.typography.titleMedium)
                     if (currentGcodePath != null && File(currentGcodePath).isFile) {
-                        OutlinedButton(enabled = printJob?.isActive != true, onClick = {
+                        OutlinedButton(enabled = !isPrinting, onClick = {
                             gcodeFile = File(currentGcodePath)
                             gcodeName = File(currentGcodePath).name
                             status = "Using the currently sliced G-code."
                             connectionError = null
                         }) { Text("Use current slice: " + File(currentGcodePath).name) }
                     }
-                    OutlinedButton(enabled = printJob?.isActive != true, onClick = {
+                    OutlinedButton(enabled = !isPrinting, onClick = {
                         gcodePicker.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     }) { Text("Choose G-code file") }
                     Text(gcodeName ?: "No G-code file selected", style = MaterialTheme.typography.bodySmall)
@@ -321,23 +321,23 @@ fun UsbPrintScreen(
                     LinearProgressIndicator(progress = { printProgress }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            enabled = connected && gcodeFile != null && printJob?.isActive != true,
+                            enabled = connected && gcodeFile != null && !isPrinting,
                             onClick = { showStartConfirmation = true }
                         ) { Text("Start print") }
                         OutlinedButton(
-                            enabled = printJob?.isActive == true && !printPaused,
+                            enabled = isPrinting && !printPaused,
                             onClick = {
                                 context.startService(Intent(context, UsbPrintService::class.java).setAction(UsbPrintService.ACTION_PAUSE))
                             }
                         ) { Text("Pause") }
                         OutlinedButton(
-                            enabled = printJob?.isActive == true && printPaused,
+                            enabled = isPrinting && printPaused,
                             onClick = {
                                 context.startService(Intent(context, UsbPrintService::class.java).setAction(UsbPrintService.ACTION_RESUME))
                             }
                         ) { Text("Resume") }
                         OutlinedButton(
-                            enabled = printJob?.isActive == true,
+                            enabled = isPrinting,
                             onClick = { showStopConfirmation = true }
                         ) { Text("Stop") }
                     }
