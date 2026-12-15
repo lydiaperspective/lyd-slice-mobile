@@ -22,4 +22,8 @@ object UsbPrinterRuntime {
     val message = MutableStateFlow("No print transfer running")
     val error = MutableStateFlow<String?>(null)
     val pauseState = MutableStateFlow(false)
+    val currentLayer = MutableStateFlow(0)
+    val totalLayers = MutableStateFlow(0)
+    val estimatedPrintTimeSeconds = MutableStateFlow<Long?>(null)
+    val printStartedAtElapsedRealtime = MutableStateFlow<Long?>(null)
 }
