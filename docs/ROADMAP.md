@@ -75,6 +75,17 @@
 - [ ] Ensure camera processing never blocks the USB serial sender or delays printer acknowledgements
 - [ ] Document camera privacy, local storage, and deletion controls
 
+## Phase 7 — Guided printer setup and calibration
+- [x] Add a read-only USB diagnostic stage for firmware identity, endstop states, EEPROM/configuration report, current position, and temperatures
+- [x] Save diagnostic snapshots separately for each printer profile
+- [ ] Parse firmware responses into structured capabilities and confidence-labelled values
+- [ ] Add guided endstop-state verification without assuming switch polarity
+- [ ] Verify firmware-specific homing and bed-levelling routines before offering motion tests
+- [ ] Add individually confirmed, bounded axis homing/travel checks with abort handling
+- [ ] Establish usable bed footprint independently from firmware travel limits
+- [ ] Add guided nozzle-to-bed Z-offset calibration and persist verified results
+- [ ] Add calibration report export and profile backup/restore
+
 ## Design constraints
 - Keep geometry, packing, slicing, and OctoPrint networking outside Compose UI code.
 - Treat print-time optimization as an objective requiring a real slicer estimate; the current auto-orientation score is only a geometric heuristic and does not simulate supports or slice time.
