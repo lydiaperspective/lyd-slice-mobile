@@ -183,6 +183,12 @@ fun UsbPrintScreen(
     }
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
+        val saved = context.getSharedPreferences("usb_print_recovery", 0)
+        if (!isPrinting) {
+            UsbPrinterRuntime.acknowledgedCommands.value = saved.getInt("acknowledged", 0)
+            UsbPrinterRuntime.totalCommands.value = saved.getInt("total", 0)
+            UsbPrinterRuntime.resumeAvailable.value = saved.getBoolean("available", false)
+        }
     }
     LaunchedEffect(resumeAvailable, acknowledgedCommands) {
         if (resumeAvailable && resumeAfterCommands.isBlank() && acknowledgedCommands > 0) {
