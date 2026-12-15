@@ -52,7 +52,6 @@ The workflow assigns a monotonically increasing Android version code and publish
 4. Use **GitHub Releases** as the source type if Obtainium asks.
 5. Enable **Include prereleases**. This is essential: the rolling `dev` release is deliberately marked as a prerelease.
 6. If an APK asset filter is available, set it to `^lyd-slice-dev\.apk$` so Obtainium selects the intended development APK rather than another release asset.
-
 7. Check the detected app/release details and confirm the selected APK is exactly `lyd-slice-dev.apk`.
 8. Add the app, then use **Check for updates** once to verify Obtainium can see the current development release.
 
