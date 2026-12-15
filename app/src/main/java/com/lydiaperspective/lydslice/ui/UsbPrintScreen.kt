@@ -200,7 +200,7 @@ fun UsbPrintScreen(
                                 else "Found " + devices.size + " USB serial device(s)."
                         }) { Text("Refresh devices") }
                         if (connected) {
-                            Button(onClick = {
+                            Button(enabled = printJob?.isActive != true, onClick = {
                                 scope.launch {
                                     connection.disconnect()
                                     connected = false
