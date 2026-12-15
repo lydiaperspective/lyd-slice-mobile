@@ -4,7 +4,7 @@ Native Android 3D-print preparation app for importing STL models, arranging a bu
 
 ## Current status
 
-The app integrates an ARM64 OrcaSlicer-derived native engine for local STL slicing, with an interactive 3D model view and G-code toolpath preview. An initial USB serial print workflow is now present, including device discovery, Android USB permission handling, firmware/temperature queries, acknowledged G-code streaming, and pause/resume/stop-transfer controls. USB hardware communication and print behaviour still require testing on the target Robo 3D R1 Plus.
+The app integrates an ARM64 OrcaSlicer-derived native engine for local STL slicing, with an interactive 3D model view and G-code toolpath preview. USB printing now uses a connected-device foreground service with a persistent progress notification, notification pause/resume/stop actions, and a partial CPU wake lock during active jobs. The USB serial session is shared outside the Compose screen so navigating away does not close it. Device discovery, Android USB permission handling, firmware/temperature queries, and acknowledgement-based G-code streaming are included. USB hardware communication and print behaviour still require testing on the target Robo 3D R1 Plus.
 
 ## Target hardware
 
@@ -52,7 +52,9 @@ See [docs/PRINTER-SETTINGS.md](docs/PRINTER-SETTINGS.md) for the Cura-inspired s
 - The composer currently limits a plate to 100 models and 500,000 triangles total, with a 64 MB per-file input limit. Circular/custom build plates are not supported by auto-arrange.
 - The native engine currently targets `arm64-v8a` and Android API 28+.
 - G-code output is local and can be exported through Android's Save File picker.
-- The Print tab supports direct USB host serial connection through USB OTG and can send either the current sliced file or an imported G-code file. It waits for firmware `ok` acknowledgements and does not automatically issue homing or probing commands.
+- The Print tab supports direct USB host serial connection through USB OTG and can send either the current sliced file or an imported G-code file. It waits for firmware `ok` acknowledgements and streams the selected file as-is, including its configured start G-code.
+- Active USB print transfers run in a connected-device foreground service with a persistent notification and pause/resume/stop actions. The service holds a partial CPU wake lock while printing; the screen also prevents display sleep while visible. This improves background reliability but cannot prevent cable disconnects, device shutdowns, firmware faults, or forced process termination.
+- Camera timelapse capture and camera-based print-failure detection are planned roadmap items, not implemented yet.
 - Slicing performs preflight checks for supported rectangular beds, positive machine dimensions, nozzle/filament values, temperature ceilings, layer height, and speed/infill ranges.
 - The model is centered on the configured plate, placed on Z=0, and rejected if its bounds exceed the configured build volume.
 - Generated output is checked for actual G-code movement commands before the app marks slicing as successful.
