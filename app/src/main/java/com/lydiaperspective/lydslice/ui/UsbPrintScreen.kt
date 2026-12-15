@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,8 @@ import com.lydiaperspective.lydslice.printer.UsbPrinterRuntime
 import com.lydiaperspective.lydslice.printer.UsbPrintService
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import android.os.SystemClock
 
 @Composable
 fun UsbPrintScreen(
@@ -70,9 +74,24 @@ fun UsbPrintScreen(
     var gcodeName by remember { mutableStateOf<String?>(null) }
     val isPrinting by UsbPrinterRuntime.isPrinting.collectAsState()
     val printProgress by UsbPrinterRuntime.progress.collectAsState()
+    val currentLayer by UsbPrinterRuntime.currentLayer.collectAsState()
+    val totalLayers by UsbPrinterRuntime.totalLayers.collectAsState()
+    val estimatedPrintSeconds by UsbPrinterRuntime.estimatedPrintTimeSeconds.collectAsState()
+    val printStartedAt by UsbPrinterRuntime.printStartedAtElapsedRealtime.collectAsState()
+    var elapsedPrintSeconds by remember { mutableStateOf(0L) }
     val printMessage by UsbPrinterRuntime.message.collectAsState()
     val printPaused by UsbPrinterRuntime.isPaused.collectAsState()
     val serviceError by UsbPrinterRuntime.error.collectAsState()
+    LaunchedEffect(isPrinting, printStartedAt) {
+        if (!isPrinting || printStartedAt == null) {
+            elapsedPrintSeconds = 0L
+        } else {
+            while (isPrinting) {
+                elapsedPrintSeconds = ((SystemClock.elapsedRealtime() - (printStartedAt ?: SystemClock.elapsedRealtime())) / 1000L).coerceAtLeast(0L)
+                delay(1_000L)
+            }
+        }
+    }
     var pendingStartFile by remember { mutableStateOf<File?>(null) }
     var showStartConfirmation by remember { mutableStateOf(false) }
     var showStopConfirmation by remember { mutableStateOf(false) }
@@ -359,6 +378,82 @@ fun UsbPrintScreen(
             }
         }
         item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Print monitor", style = MaterialTheme.typography.titleMedium)
+                    val layerFraction = if (totalLayers > 0) currentLayer.toFloat() / totalLayers.toFloat() else 0f
+                    val layerProgress = layerFraction.coerceIn(0f, 1f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Nozzle", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(parseTemperature(temperature, "T") ?: "— °C", style = MaterialTheme.typography.titleLarge)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Bed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(parseTemperature(temperature, "B") ?: "— °C", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    if (temperature == null) {
+                        Text("Temperature readings will appear after the first M105 response.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("Layer visualizer", style = MaterialTheme.typography.titleSmall)
+                    if (totalLayers > 0) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+                            repeat(24) { index ->
+                                val segmentEnd = (index + 1).toFloat() / 24f
+                                Box(
+                                    Modifier.weight(1f).height(24.dp).background(
+                                        if (segmentEnd <= layerProgress) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                        MaterialTheme.shapes.extraSmall
+                                    )
+                                )
+                            }
+                        }
+                        Text(
+                            "G-code sent through layer $currentLayer of $totalLayers",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "This tracks commands sent to the printer, not confirmed nozzle position; the printer may still be executing buffered moves.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            if (isPrinting) "Waiting for layer markers in the G-code…" else "Layer information appears when a print starts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("Print time", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Elapsed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatPrintDuration(elapsedPrintSeconds), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Estimated total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(estimatedPrintSeconds?.let(::formatPrintDuration) ?: "Unavailable", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Est. remaining", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                estimatedPrintSeconds?.let { formatPrintDuration((it - elapsedPrintSeconds).coerceAtLeast(0L)) } ?: "—",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    }
+                    if (isPrinting && printPaused) {
+                        Text("Print transfer paused", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+        item {
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Manual movement", style = MaterialTheme.typography.titleMedium)
@@ -603,4 +698,23 @@ fun UsbPrintScreen(
             }
         }
     }
+}
+
+
+private fun parseTemperature(line: String?, sensor: String): String? {
+    if (line.isNullOrBlank()) return null
+    val key = Regex("(?:^|\\\\s)" + Regex.escape(sensor) + "(?:0)?\\\\s*:\\s*([0-9]+(?:\\\\.[0-9]+)?)")
+    val target = Regex("(?:^|\\\\s)" + Regex.escape(sensor) + "(?:0)?\\\\s*:\\s*[0-9]+(?:\\\\.[0-9]+)?\\\\s*/\\\\s*([0-9]+(?:\\\\.[0-9]+)?)")
+    val currentValue = key.find(line)?.groupValues?.getOrNull(1) ?: return null
+    val targetValue = target.find(line)?.groupValues?.getOrNull(1)
+    return if (targetValue != null) "$currentValue °C / $targetValue °C" else "$currentValue °C"
+}
+
+private fun formatPrintDuration(seconds: Long): String {
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    val remainder = seconds % 60
+    return if (hours > 0) "%dh %02dm".format(hours, minutes)
+    else if (minutes > 0) "%dm %02ds".format(minutes, remainder)
+    else "%ds".format(remainder)
 }
