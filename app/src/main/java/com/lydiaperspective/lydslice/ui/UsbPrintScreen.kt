@@ -1,8 +1,13 @@
 package com.lydiaperspective.lydslice.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,9 +42,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.lydiaperspective.lydslice.printer.UsbPrinterConnection
+import com.lydiaperspective.lydslice.printer.UsbPrinterRuntime
+import com.lydiaperspective.lydslice.printer.UsbPrintService
 import java.io.File
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 @Composable
@@ -50,7 +55,7 @@ fun UsbPrintScreen(
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
-    val connection = remember(context) { UsbPrinterConnection(context) }
+    val connection = remember(context) { UsbPrinterRuntime.connection(context) }
     val scope = rememberCoroutineScope()
     val log by connection.log.collectAsState()
     val temperature by connection.lastTemperature.collectAsState()
@@ -61,13 +66,43 @@ fun UsbPrintScreen(
     var baudRate by remember { mutableStateOf("115200") }
     var gcodeFile by remember { mutableStateOf<File?>(null) }
     var gcodeName by remember { mutableStateOf<String?>(null) }
-    var printJob by remember { mutableStateOf<Job?>(null) }
-    var printProgress by remember { mutableStateOf(0f) }
-    var printMessage by remember { mutableStateOf("No print transfer running") }
-    var printPaused by remember { mutableStateOf(false) }
+    val isPrinting by UsbPrinterRuntime.isPrinting.collectAsState()
+    val printProgress by UsbPrinterRuntime.progress.collectAsState()
+    val printMessage by UsbPrinterRuntime.message.collectAsState()
+    val printPaused by UsbPrinterRuntime.isPaused.collectAsState()
+    val serviceError by UsbPrinterRuntime.error.collectAsState()
+    var pendingStartFile by remember { mutableStateOf<File?>(null) }
     var showStartConfirmation by remember { mutableStateOf(false) }
     var showStopConfirmation by remember { mutableStateOf(false) }
-    val pauseState = remember { MutableStateFlow(false) }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val file = pendingStartFile
+        pendingStartFile = null
+        if (granted && file != null) {
+            val intent = Intent(context, UsbPrintService::class.java)
+                .setAction(UsbPrintService.ACTION_START)
+                .putExtra(UsbPrintService.EXTRA_GCODE_PATH, file.absolutePath)
+            ContextCompat.startForegroundService(context, intent)
+        } else if (!granted) {
+            connectionError = "Notification permission is needed so Android can show the active print notification. Enable notifications for Lyd Slice and try again."
+        }
+    }
+
+    fun startBackgroundPrint(file: File) {
+        val intent = Intent(context, UsbPrintService::class.java)
+            .setAction(UsbPrintService.ACTION_START)
+            .putExtra(UsbPrintService.EXTRA_GCODE_PATH, file.absolutePath)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingStartFile = file
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            ContextCompat.startForegroundService(context, intent)
+        }
+    }
 
     val gcodePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -90,12 +125,9 @@ fun UsbPrintScreen(
         }
     }
 
-    SideEffect { hostView.keepScreenOn = printJob?.isActive == true }
+    SideEffect { hostView.keepScreenOn = isPrinting }
     DisposableEffect(connection) {
-        onDispose {
-            hostView.keepScreenOn = false
-            connection.close()
-        }
+        onDispose { hostView.keepScreenOn = false }
     }
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
@@ -116,28 +148,9 @@ fun UsbPrintScreen(
                 Button(onClick = {
                     showStartConfirmation = false
                     val file = gcodeFile ?: return@Button
-                    if (!connected || printJob?.isActive == true) return@Button
-                    printProgress = 0f
-                    printPaused = false
-                    pauseState.value = false
-                    printMessage = "Sending G-code…"
+                    if (!connected || isPrinting) return@Button
                     connectionError = null
-                    printJob = scope.launch {
-                        try {
-                            connection.streamGcode(file, pauseState) { done, total ->
-                                printProgress = done.toFloat() / total.coerceAtLeast(1)
-                                printMessage = "Sent " + done + " of " + total + " commands"
-                            }
-                            printProgress = 1f
-                            printMessage = "G-code transfer complete"
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            printMessage = "Transfer cancelled"
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            connectionError = failure.message ?: "G-code transfer failed."
-                            printMessage = "Transfer stopped"
-                        }
-                    }
+                    startBackgroundPrint(file)
                 }) { Text("Start transfer") }
             },
             dismissButton = {
@@ -159,11 +172,7 @@ fun UsbPrintScreen(
             confirmButton = {
                 Button(onClick = {
                     showStopConfirmation = false
-                    printJob?.cancel()
-                    printJob = null
-                    printPaused = false
-                    pauseState.value = false
-                    scope.launch { connection.requestSafeHeaterShutdown() }
+                    context.startService(Intent(context, UsbPrintService::class.java).setAction(UsbPrintService.ACTION_STOP))
                 }) { Text("Stop transfer") }
             },
             dismissButton = {
@@ -200,7 +209,7 @@ fun UsbPrintScreen(
                                 else "Found " + devices.size + " USB serial device(s)."
                         }) { Text("Refresh devices") }
                         if (connected) {
-                            Button(enabled = printJob?.isActive != true, onClick = {
+                            Button(enabled = !isPrinting, onClick = {
                                 scope.launch {
                                     connection.disconnect()
                                     connected = false
@@ -266,7 +275,7 @@ fun UsbPrintScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = connected && printJob?.isActive != true, onClick = {
+                        OutlinedButton(enabled = connected && !isPrinting, onClick = {
                             scope.launch {
                                 runCatching { connection.queryFirmware() }
                                     .onSuccess { status = it.joinToString(" · ").take(400) }
@@ -318,17 +327,13 @@ fun UsbPrintScreen(
                         OutlinedButton(
                             enabled = printJob?.isActive == true && !printPaused,
                             onClick = {
-                                printPaused = true
-                                pauseState.value = true
-                                printMessage = "Pausing after the current command…"
+                                context.startService(Intent(context, UsbPrintService::class.java).setAction(UsbPrintService.ACTION_PAUSE))
                             }
                         ) { Text("Pause") }
                         OutlinedButton(
                             enabled = printJob?.isActive == true && printPaused,
                             onClick = {
-                                printPaused = false
-                                pauseState.value = false
-                                printMessage = "Resuming G-code transfer…"
+                                context.startService(Intent(context, UsbPrintService::class.java).setAction(UsbPrintService.ACTION_RESUME))
                             }
                         ) { Text("Resume") }
                         OutlinedButton(
@@ -339,7 +344,7 @@ fun UsbPrintScreen(
                 }
             }
         }
-        connectionError?.let { message ->
+        (connectionError ?: serviceError)?.let { message ->
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Text(message, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
