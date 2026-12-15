@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -883,8 +882,7 @@ private fun ToolpathLayerCanvas(segments: List<ToolpathSegment>, modifier: Modif
                 color = if (segment.extrusion) primary else travel,
                 start = start,
                 end = end,
-                strokeWidth = if (segment.extrusion) 2.2f else 1.0f,
-                cap = StrokeCap.Round
+                strokeWidth = if (segment.extrusion) 2.2f else 1.0f
             )
         }
     }
