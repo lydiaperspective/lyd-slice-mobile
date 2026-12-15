@@ -1,0 +1,207 @@
+package com.lydiaperspective.lydslice.printer
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import com.lydiaperspective.lydslice.MainActivity
+import com.lydiaperspective.lydslice.R
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+class UsbPrintService : Service() {
+    companion object {
+        const val ACTION_START = "com.lydiaperspective.lydslice.action.START_USB_PRINT"
+        const val ACTION_PAUSE = "com.lydiaperspective.lydslice.action.PAUSE_USB_PRINT"
+        const val ACTION_RESUME = "com.lydiaperspective.lydslice.action.RESUME_USB_PRINT"
+        const val ACTION_STOP = "com.lydiaperspective.lydslice.action.STOP_USB_PRINT"
+        const val EXTRA_GCODE_PATH = "gcode_path"
+        private const val CHANNEL_ID = "usb_printing"
+        private const val NOTIFICATION_ID = 4107
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var printJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var connection: UsbPrinterConnection
+
+    override fun onCreate() {
+        super.onCreate()
+        connection = UsbPrinterRuntime.connection(this)
+        createNotificationChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val path = intent.getStringExtra(EXTRA_GCODE_PATH)
+                if (path.isNullOrBlank()) {
+                    UsbPrinterRuntime.error.value = "No G-code file was provided to the print service."
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                startAsForeground()
+                if (printJob?.isActive != true) startPrint(File(path), startId)
+            }
+            ACTION_PAUSE -> {
+                UsbPrinterRuntime.pauseState.value = true
+                UsbPrinterRuntime.isPaused.value = true
+                UsbPrinterRuntime.message.value = "Pausing after the current acknowledged command…"
+                updateNotification()
+            }
+            ACTION_RESUME -> {
+                UsbPrinterRuntime.pauseState.value = false
+                UsbPrinterRuntime.isPaused.value = false
+                UsbPrinterRuntime.message.value = "Resuming G-code transfer…"
+                updateNotification()
+            }
+            ACTION_STOP -> stopPrint(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startAsForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        acquireWakeLock()
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LydSlice:UsbPrint")
+            .apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
+    }
+
+    private fun startPrint(file: File, startId: Int) {
+        UsbPrinterRuntime.error.value = null
+        UsbPrinterRuntime.isPrinting.value = true
+        UsbPrinterRuntime.isPaused.value = false
+        UsbPrinterRuntime.pauseState.value = false
+        UsbPrinterRuntime.progress.value = 0f
+        UsbPrinterRuntime.message.value = "Sending G-code…"
+        printJob = serviceScope.launch {
+            try {
+                connection.streamGcode(file, UsbPrinterRuntime.pauseState) { done, total ->
+                    UsbPrinterRuntime.progress.value = done.toFloat() / total.coerceAtLeast(1)
+                    UsbPrinterRuntime.message.value = "Sent $done of $total commands"
+                    updateNotification()
+                }
+                UsbPrinterRuntime.progress.value = 1f
+                UsbPrinterRuntime.message.value = "G-code transfer complete"
+            } catch (cancelled: CancellationException) {
+                UsbPrinterRuntime.message.value = "Transfer cancelled"
+                throw cancelled
+            } catch (failure: Exception) {
+                UsbPrinterRuntime.error.value = failure.message ?: "G-code transfer failed."
+                UsbPrinterRuntime.message.value = "Transfer stopped"
+            } finally {
+                UsbPrinterRuntime.isPrinting.value = false
+                UsbPrinterRuntime.isPaused.value = false
+                UsbPrinterRuntime.pauseState.value = false
+                releaseWakeLock()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+        }
+    }
+
+    private fun stopPrint(startId: Int) {
+        UsbPrinterRuntime.message.value = "Stopping transfer and requesting heater shutdown…"
+        UsbPrinterRuntime.pauseState.value = false
+        printJob?.cancel()
+        printJob = serviceScope.launch {
+            connection.requestSafeHeaterShutdown()
+            UsbPrinterRuntime.isPrinting.value = false
+            UsbPrinterRuntime.isPaused.value = false
+            UsbPrinterRuntime.message.value = "Transfer stopped; heater-off requests sent"
+            releaseWakeLock()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "USB printing", NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps an active USB printer job running and shows its progress."
+                setShowBadge(false)
+            }
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
+        }
+    }
+
+    private fun serviceAction(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, UsbPrintService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val paused = UsbPrinterRuntime.isPaused.value
+        val progress = (UsbPrinterRuntime.progress.value * 100).toInt().coerceIn(0, 100)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_print)
+            .setContentTitle("Lyd Slice · USB print")
+            .setContentText(UsbPrinterRuntime.message.value)
+            .setContentIntent(openApp)
+            .setOngoing(UsbPrinterRuntime.isPrinting.value)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setProgress(100, progress, false)
+        if (UsbPrinterRuntime.isPrinting.value) {
+            builder.addAction(
+                0, if (paused) "Resume" else "Pause",
+                serviceAction(if (paused) ACTION_RESUME else ACTION_PAUSE, 1)
+            )
+            builder.addAction(0, "Stop", serviceAction(ACTION_STOP, 2))
+        }
+        return builder.build()
+    }
+
+    private fun updateNotification() {
+        if (UsbPrinterRuntime.isPrinting.value) {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
+    }
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+}
