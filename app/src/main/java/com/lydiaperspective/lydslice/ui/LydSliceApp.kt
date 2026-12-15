@@ -469,10 +469,7 @@ fun LydSliceApp() {
                     PrinterProfileStore.saveCustom(context, customPrinterProfiles.toList())
                     if (activePrinter.id == it.id) {
                         activePrinter = builtInPrinterProfiles.first()
-                    
-
-
-    PrinterProfileStore.saveSelectedId(context, activePrinter.id)
+                        PrinterProfileStore.saveSelectedId(context, activePrinter.id)
                     }
                 }
             )
