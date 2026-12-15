@@ -109,10 +109,8 @@ class UsbPrintService : Service() {
         temperatureJob?.cancel()
         temperatureJob = serviceScope.launch {
             while (UsbPrinterRuntime.isPrinting.value) {
+                runCatching { connection.queryTemperature() }
                 kotlinx.coroutines.delay(15_000L)
-                if (UsbPrinterRuntime.isPrinting.value && UsbPrinterRuntime.isPaused.value.not()) {
-                    runCatching { connection.queryTemperature() }
-                }
             }
         }
         printJob = serviceScope.launch {
