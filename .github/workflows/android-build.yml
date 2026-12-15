@@ -1,5 +1,11 @@
 name: Android build and test APK
 
+# Keep only the newest run of this workflow active. A newer push or manual
+# dispatch cancels both an older running build and any older pending run.
+concurrency:
+  group: android-build-latest
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ main ]
