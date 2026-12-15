@@ -135,7 +135,9 @@ class UsbPrintService : Service() {
         }
         printJob = serviceScope.launch {
             try {
-                connection.streamGcode(file, UsbPrinterRuntime.pauseState, startAfterCommands) { done, total, snapshot ->
+                connection.streamGcode(
+                    file, UsbPrinterRuntime.pauseState, startAfterCommands, UsbPrinterRuntime.recoveryState.value
+                ) { done, total, snapshot ->
                     UsbPrinterRuntime.recoveryState.value = snapshot
                     UsbPrinterRuntime.acknowledgedCommands.value = done
                     UsbPrinterRuntime.totalCommands.value = total
