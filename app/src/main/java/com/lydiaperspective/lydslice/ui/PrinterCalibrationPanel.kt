@@ -108,11 +108,11 @@ internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
                                     put("profileId", profileId)
                                     put("profileName", profileName)
                                     put("capturedAt", System.currentTimeMillis())
-                                    put("M115", firmware.joinToString("\\n"))
-                                    put("M119", endstops.joinToString("\\n"))
-                                    put("M503", settings.joinToString("\\n"))
-                                    put("M114", position.joinToString("\\n"))
-                                    put("M105", temperature.joinToString("\\n"))
+                                    put("M115", firmware.joinToString("\n"))
+                                    put("M119", endstops.joinToString("\n"))
+                                    put("M503", settings.joinToString("\n"))
+                                    put("M114", position.joinToString("\n"))
+                                    put("M105", temperature.joinToString("\n"))
                                 }
                             }
                             context.getSharedPreferences("printer_calibration", 0)
@@ -149,7 +149,7 @@ internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
                             "M503" to "Stored printer configuration", "M114" to "Current position",
                             "M105" to "Temperature readings").forEach { (command, label) ->
                             appendLine("=== $label ($command) ===")
-                            appendLine(saved.optString(command).ifBlank { "No response recorded" })
+                            appendLine(saved.optString(command).replace("\\\\n", "\\n").ifBlank { "No response recorded" })
                             appendLine()
                         }
                         appendLine("Note: These are firmware-reported readings, not verified physical travel limits or a calibrated nozzle-to-bed offset.")
