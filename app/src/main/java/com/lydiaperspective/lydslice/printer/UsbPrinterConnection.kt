@@ -82,6 +82,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
             usbConnection = connection
             port = serial
             connectedDeviceName = "USB " + device.vendorId.toString(16) + ":" + device.productId.toString(16)
+            UsbPrinterRuntime.isConnected.value = true
             running.set(true)
             startReader(serial)
             appendLog("Connected at " + baudRate + " baud.")
@@ -118,6 +119,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 } catch (failure: Exception) {
                     if (running.get()) appendLog("USB read error: " + (failure.message ?: "connection lost"))
                     running.set(false)
+                    UsbPrinterRuntime.isConnected.value = false
                     break
                 }
             }
@@ -213,6 +215,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
         port = null
         usbConnection = null
         connectedDeviceName = null
+        UsbPrinterRuntime.isConnected.value = false
         appendLog("Disconnected.")
     }
 
