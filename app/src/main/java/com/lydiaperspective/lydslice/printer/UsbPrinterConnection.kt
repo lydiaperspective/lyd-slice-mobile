@@ -34,6 +34,8 @@ class UsbPrinterConnection(context: Context) : Closeable {
         private const val READ_TIMEOUT_MS = 250
         private const val WRITE_TIMEOUT_MS = 2_000
         private const val COMMAND_TIMEOUT_MS = 20_000L
+        private const val PORT_STARTUP_SETTLE_MS = 2_500L
+        private const val FIRMWARE_HANDSHAKE_TIMEOUT_MS = 15_000L
     }
 
     private val appContext = context.applicationContext
@@ -111,8 +113,13 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 running.set(true)
                 startReader(serial)
 
-                appendLog("Testing baud rate " + baud + "…")
-                sendCommand("M115", 6_000L)
+                // Some printer controllers reset or take several seconds to initialize
+                // their serial interface after USB opens. Allow the port to settle before
+                // sending the firmware-identification handshake.
+                appendLog("USB port opened at " + baud + " baud; waiting for printer serial interface…")
+                kotlinx.coroutines.delay(PORT_STARTUP_SETTLE_MS)
+                appendLog("Testing baud rate " + baud + " with M115 (up to 15 seconds)…")
+                sendCommand("M115", FIRMWARE_HANDSHAKE_TIMEOUT_MS)
 
                 preferences.edit().putInt(baudPreferenceKey(device), baud).apply()
                 UsbPrinterRuntime.isConnected.value = true
