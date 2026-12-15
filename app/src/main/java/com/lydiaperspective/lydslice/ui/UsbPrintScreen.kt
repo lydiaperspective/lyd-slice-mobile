@@ -109,7 +109,7 @@ fun UsbPrintScreen(
                 Text(
                     "Send " + (gcodeName ?: gcodeFile?.name ?: "the selected file") +
                         " to " + currentPrinterName + "? Inspect the G-code and verify the printer, build plate, " +
-                        "temperatures and first-layer setup before starting. The app will not add or alter homing commands."
+                        "temperatures and first-layer setup before starting. The app sends the selected file as-is, including any homing, probing and temperature commands already present in its start G-code."
                 )
             },
             confirmButton = {
