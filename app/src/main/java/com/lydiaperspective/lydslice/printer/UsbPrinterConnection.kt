@@ -303,7 +303,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
             // Restore non-motion modal state from the last acknowledged checkpoint.
             // XYZ is deliberately not moved or redefined: the user must verify the
             // physical nozzle/bed state before continuing an interrupted print.
-            recoveryState?.let { saved ->
+            recoveryState?.takeIf { it.acknowledgedCommand == startAfterCommands }?.let { saved ->
                 sendCommand(if (saved.unitsInMillimeters) "G21" else "G20")
                 sendCommand(if (saved.absoluteAxes) "G90" else "G91")
                 sendCommand(if (saved.absoluteExtrusion) "M82" else "M83")
