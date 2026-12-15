@@ -109,7 +109,13 @@ fun UsbPrintScreen(
         }
     }
     var pendingStartFile by remember { mutableStateOf<File?>(null) }
+    var pendingStartResumeCount by remember { mutableStateOf(0) }
     var showStartConfirmation by remember { mutableStateOf(false) }
+    var showContinueConfirmation by remember { mutableStateOf(false) }
+    var resumeAfterCommands by remember { mutableStateOf("") }
+    val acknowledgedCommands by UsbPrinterRuntime.acknowledgedCommands.collectAsState()
+    val totalCommands by UsbPrinterRuntime.totalCommands.collectAsState()
+    val resumeAvailable by UsbPrinterRuntime.resumeAvailable.collectAsState()
     var showStopConfirmation by remember { mutableStateOf(false) }
     var jogStep by remember { mutableStateOf(1.0) }
     var pendingHome by remember { mutableStateOf<String?>(null) }
@@ -119,25 +125,30 @@ fun UsbPrintScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val file = pendingStartFile
+        val resumeCount = pendingStartResumeCount
         pendingStartFile = null
+        pendingStartResumeCount = 0
         if (granted && file != null) {
             val intent = Intent(context, UsbPrintService::class.java)
                 .setAction(UsbPrintService.ACTION_START)
                 .putExtra(UsbPrintService.EXTRA_GCODE_PATH, file.absolutePath)
+                .putExtra(UsbPrintService.EXTRA_START_AFTER_COMMANDS, resumeCount)
             ContextCompat.startForegroundService(context, intent)
         } else if (!granted) {
             connectionError = "Notification permission is needed so Android can show the active print notification. Enable notifications for Lyd Slice and try again."
         }
     }
 
-    fun startBackgroundPrint(file: File) {
+    fun startBackgroundPrint(file: File, resumeCount: Int = 0) {
         val intent = Intent(context, UsbPrintService::class.java)
             .setAction(UsbPrintService.ACTION_START)
             .putExtra(UsbPrintService.EXTRA_GCODE_PATH, file.absolutePath)
+            .putExtra(UsbPrintService.EXTRA_START_AFTER_COMMANDS, resumeCount)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             pendingStartFile = file
+            pendingStartResumeCount = resumeCount
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             ContextCompat.startForegroundService(context, intent)
@@ -242,6 +253,50 @@ fun UsbPrintScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showStartConfirmation = false }) { Text("Not yet") }
+            }
+        )
+    }
+
+    if (showContinueConfirmation) {
+        val resumeCount = resumeAfterCommands.toIntOrNull()
+        AlertDialog(
+            onDismissRequest = { showContinueConfirmation = false },
+            title = { Text("Continue from command?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Continue after the selected number of acknowledged G-code commands. The default is the last command acknowledged by the app: $acknowledgedCommands of $totalCommands.")
+                    OutlinedTextField(
+                        value = resumeAfterCommands,
+                        onValueChange = { value -> if (value.isEmpty() || value.all(Char::isDigit)) resumeAfterCommands = value },
+                        label = { Text("Commands to skip") },
+                        singleLine = true
+                    )
+                    Text(
+                        "Only continue if the printer stayed powered, did not reset or move, and the part is still firmly attached. Reconnect does not prove the printer retained its coordinates. Confirm the nozzle/bed temperatures manually. Do not home, jog, or run the file's start G-code again. If the printer reset, moved, or lost position, do not use this option.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        "The app restores G90/G91, M82/M83 and the previous absolute E coordinate where it can. It cannot reconstruct every firmware state or know which queued moves physically completed. Choose a slightly earlier safe checkpoint only if you understand the risk of repeating those moves.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = connected && gcodeFile != null && resumeCount != null &&
+                        resumeCount in 1 until totalCommands,
+                    onClick = {
+                        showContinueConfirmation = false
+                        val file = gcodeFile ?: return@Button
+                        connectionError = null
+                        startBackgroundPrint(file, resumeCount!!)
+                    }
+                ) { Text("Continue transfer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showContinueConfirmation = false }) { Text("Cancel") }
             }
         )
     }
@@ -707,12 +762,35 @@ fun UsbPrintScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Print transfer", style = MaterialTheme.typography.titleMedium)
                     Text(printMessage, style = MaterialTheme.typography.bodyMedium)
+                    if (acknowledgedCommands > 0) {
+                        Text(
+                            "Last acknowledged checkpoint: $acknowledgedCommands of $totalCommands commands",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     LinearProgressIndicator(progress = { printProgress }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = resumeAfterCommands,
+                        onValueChange = { value -> if (value.isEmpty() || value.all(Char::isDigit)) resumeAfterCommands = value },
+                        label = { Text("Continue after command number") },
+                        placeholder = { Text(acknowledgedCommands.toString()) },
+                        supportingText = { Text("Use the last acknowledged count as a starting point; adjust only if you know the printer's queued motion state.") },
+                        singleLine = true,
+                        enabled = !isPrinting,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = connected && gcodeFile != null && !isPrinting,
                             onClick = { showStartConfirmation = true }
                         ) { Text("Start print") }
+                        OutlinedButton(
+                            enabled = connected && gcodeFile != null && !isPrinting &&
+                                (resumeAvailable || acknowledgedCommands > 0) &&
+                                resumeAfterCommands.toIntOrNull()?.let { it in 1 until totalCommands } == true,
+                            onClick = { showContinueConfirmation = true }
+                        ) { Text("Continue from command") }
                         OutlinedButton(
                             enabled = isPrinting && !printPaused,
                             onClick = {
