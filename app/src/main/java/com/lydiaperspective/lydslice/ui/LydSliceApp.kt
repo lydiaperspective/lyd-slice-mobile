@@ -236,7 +236,7 @@ fun LydSliceApp() {
             Box(Modifier.weight(1f)) {
         when (selectedTab) {
             AppTab.Workspace -> WorkspaceScreen(
-                modifier = Modifier.padding(padding), models = models,
+                modifier = Modifier, models = models,
                 onImport = { stlPicker.launch(arrayOf("model/stl", "application/sla", "application/octet-stream", "*/*")) },
                 modelPreviewFile = platePreviewFile?.takeIf { it.isFile } ?: models.firstOrNull()?.let { localModelFiles[it.id] },
                 gcodePreviewFile = completedGcodePath?.let(::File),
@@ -367,12 +367,12 @@ fun LydSliceApp() {
                 onExport = { gcodeExporter.launch(pendingGcodeName) }
             )
             AppTab.Print -> UsbPrintScreen(
-                modifier = Modifier.padding(padding),
+                modifier = Modifier,
                 currentGcodePath = completedGcodePath,
                 currentPrinterName = activePrinter.name
             )
             AppTab.Settings -> SettingsScreen(
-                modifier = Modifier.padding(padding), settings = settings, printer = activePrinter,
+                modifier = Modifier, settings = settings, printer = activePrinter,
                 onSettingsChange = {
                     settings = it
                     completedGcodePath = null
@@ -414,7 +414,7 @@ fun LydSliceApp() {
                 }
             )
             AppTab.Printer -> PrinterScreen(
-                modifier = Modifier.padding(padding),
+                modifier = Modifier,
                 profile = activePrinter,
                 profiles = builtInPrinterProfiles + customPrinterProfiles,
                 onSelectProfile = {
