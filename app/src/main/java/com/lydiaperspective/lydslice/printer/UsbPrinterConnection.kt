@@ -254,7 +254,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
         file: File,
         paused: StateFlow<Boolean>,
         startAfterCommands: Int = 0,
-        onProgress: (Int, Int) -> Unit
+        onProgress: (Int, Int, GCodeStateSnapshot) -> Unit
     ) = withContext(Dispatchers.IO) {
         require(file.isFile && file.length() > 0L) { "Select a non-empty G-code file." }
         val total = BufferedReader(FileReader(file)).useLines { lines ->
@@ -273,6 +273,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
         var completed = 0
         var commandIndex = 0
         var pauseDrained = false
+        val stateTracker = GCodeStateTracker()
         var absoluteExtrusion = true
         var lastAbsoluteE: Double? = null
         // Reconstruct only the G-code modal modes and absolute E coordinate from the skipped prefix.
@@ -310,7 +311,10 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 }
                 val command = normalizeLine(raw) ?: continue
                 commandIndex++
-                if (commandIndex <= startAfterCommands) continue
+                if (commandIndex <= startAfterCommands) {
+                    stateTracker.accept(raw, commandIndex)
+                    continue
+                }
                 if (paused.value && !pauseDrained) {
                     sendCommand("M400")
                     pauseDrained = true
@@ -319,7 +323,8 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 pauseDrained = false
                 sendCommand(command)
                 completed++
-                onProgress(commandIndex, total)
+                val snapshot = stateTracker.accept(raw, commandIndex)
+                onProgress(commandIndex, total, snapshot)
             }
         }
     }
