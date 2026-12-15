@@ -1,10 +1,10 @@
 # Lyd Slice Mobile
 
-Native Android 3D-print preparation app for importing STL models, arranging a build plate, configuring print settings, slicing, and sending G-code to OctoPrint.
+Native Android 3D-print preparation app for importing STL models, arranging a build plate, configuring print settings, slicing, and sending G-code over USB serial or (planned) OctoPrint.
 
 ## Current status
 
-The app now integrates an ARM64 OrcaSlicer-derived native engine for local STL slicing, with an interactive 3D model view and G-code toolpath preview. This is an early integration: multiple STL files can be arranged and composed into one plate job, while interactive manual positioning and Robo 3D R1 Plus machine limits/start-end G-code still require further verification.
+The app integrates an ARM64 OrcaSlicer-derived native engine for local STL slicing, with an interactive 3D model view and G-code toolpath preview. An initial USB serial print workflow is now present, including device discovery, Android USB permission handling, firmware/temperature queries, acknowledged G-code streaming, and pause/resume/stop-transfer controls. USB hardware communication and print behaviour still require testing on the target Robo 3D R1 Plus.
 
 ## Target hardware
 
@@ -52,6 +52,7 @@ See [docs/PRINTER-SETTINGS.md](docs/PRINTER-SETTINGS.md) for the Cura-inspired s
 - The composer currently limits a plate to 100 models and 500,000 triangles total, with a 64 MB per-file input limit. Circular/custom build plates are not supported by auto-arrange.
 - The native engine currently targets `arm64-v8a` and Android API 28+.
 - G-code output is local and can be exported through Android's Save File picker.
+- The Print tab supports direct USB host serial connection through USB OTG and can send either the current sliced file or an imported G-code file. It waits for firmware `ok` acknowledgements and does not automatically issue homing or probing commands.
 - Slicing performs preflight checks for supported rectangular beds, positive machine dimensions, nozzle/filament values, temperature ceilings, layer height, and speed/infill ranges.
 - The model is centered on the configured plate, placed on Z=0, and rejected if its bounds exceed the configured build volume.
 - Generated output is checked for actual G-code movement commands before the app marks slicing as successful.
