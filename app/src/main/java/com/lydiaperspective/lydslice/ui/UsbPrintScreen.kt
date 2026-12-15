@@ -806,7 +806,12 @@ fun UsbPrintScreen(
                     }
                     recoveryState?.let { state ->
                         Text(
-                            "Recovered position · X ${state.x?.let { "%.2f".format(it) } ?: "?"}  " +
+                            "Saved file coordinates, not a live motion-sensor reading. Verify the bed and nozzle have not moved before continuing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            "Last acknowledged G-code position · X ${state.x?.let { "%.2f".format(it) } ?: "?"}  " +
                                 "Y ${state.y?.let { "%.2f".format(it) } ?: "?"}  " +
                                 "Z ${state.z?.let { "%.2f".format(it) } ?: "?"}  " +
                                 "E ${state.e?.let { "%.2f".format(it) } ?: "?"}",
