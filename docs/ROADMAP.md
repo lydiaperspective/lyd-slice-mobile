@@ -58,6 +58,7 @@
 - [x] Move active G-code streaming into an Android connected-device foreground service
 - [x] Add persistent progress notification with pause/resume/stop actions
 - [x] Hold a partial CPU wake lock during active USB printing and keep the display awake while the print screen is visible
+- [x] Add manual continuation from an acknowledged G-code command checkpoint after a USB interruption (with modal-mode and absolute-E restoration; firmware position/state still requires manual verification)
 - [ ] Verify USB adapter/serial driver and baud rate against the physical Robo 3D R1 Plus
 - [ ] Test disconnect/reconnect, long G-code files, firmware errors and recovery
 - [ ] Validate pause/stop behaviour on the target firmware before relying on it for unattended use
