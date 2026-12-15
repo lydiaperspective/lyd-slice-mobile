@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.lydiaperspective.lydslice.printer.UsbPrinterConnection
 import java.io.File
@@ -47,6 +49,7 @@ fun UsbPrintScreen(
     currentPrinterName: String
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val connection = remember(context) { UsbPrinterConnection(context) }
     val scope = rememberCoroutineScope()
     val log by connection.log.collectAsState()
@@ -87,8 +90,12 @@ fun UsbPrintScreen(
         }
     }
 
+    SideEffect { hostView.keepScreenOn = printJob?.isActive == true }
     DisposableEffect(connection) {
-        onDispose { connection.close() }
+        onDispose {
+            hostView.keepScreenOn = false
+            connection.close()
+        }
     }
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
