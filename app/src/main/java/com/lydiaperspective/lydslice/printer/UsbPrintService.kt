@@ -89,7 +89,7 @@ class UsbPrintService : Service() {
         if (wakeLock?.isHeld == true) return
         val powerManager = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LydSlice:UsbPrint")
-            .apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
+            .apply { setReferenceCounted(false); acquire() }
     }
 
     private fun startPrint(file: File, startId: Int) {
