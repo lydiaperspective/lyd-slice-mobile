@@ -38,6 +38,19 @@ class UsbPrinterConnection(context: Context) : Closeable {
 
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val preferences = appContext.getSharedPreferences("usb_printer_connection", Context.MODE_PRIVATE)
+
+    private fun baudPreferenceKey(device: UsbDevice): String =
+        "baud_${device.vendorId}_${device.productId}_${device.deviceName}"
+
+    fun savedBaudRate(device: UsbDevice): Int? =
+        preferences.getInt(baudPreferenceKey(device), 0).takeIf { it > 0 }
+
+    private fun baudCandidates(device: UsbDevice, preferred: Int): List<Int> {
+        val saved = savedBaudRate(device)
+        return listOfNotNull(saved, preferred.takeIf { it > 0 }, 250000, 115200, 57600, 38400, 19200, 9600, 230400)
+            .distinct()
+    }
     private val readerExecutor = Executors.newSingleThreadExecutor()
     private val running = AtomicBoolean(false)
     private val commandMutex = Mutex()
@@ -64,7 +77,11 @@ class UsbPrinterConnection(context: Context) : Closeable {
         usbManager.requestPermission(device, permissionIntent)
     }
 
-    suspend fun connect(device: UsbDevice, baudRate: Int) = withContext(Dispatchers.IO) {
+    /**
+     * Tries common serial rates and verifies each with a read-only M115 handshake.
+     * The selected rate is persisted only after a complete firmware acknowledgement.
+     */
+    suspend fun connect(device: UsbDevice, preferredBaudRate: Int): Int = withContext(Dispatchers.IO) {
         check(usbManager.hasPermission(device)) {
             "Android USB permission has not been granted. Approve the USB prompt and tap Connect again."
         }
@@ -72,24 +89,55 @@ class UsbPrinterConnection(context: Context) : Closeable {
         val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager)
             .firstOrNull { it.device.deviceId == device.deviceId }
             ?: error("No supported USB serial driver was found for this device.")
-        val connection = usbManager.openDevice(device)
-            ?: error("Android could not open the USB device.")
-        try {
-            val serial = driver.ports.firstOrNull()
-                ?: error("The USB adapter did not expose a serial port.")
-            serial.open(connection)
-            serial.setParameters(baudRate, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-            usbConnection = connection
-            port = serial
-            connectedDeviceName = "USB " + device.vendorId.toString(16) + ":" + device.productId.toString(16)
-            UsbPrinterRuntime.isConnected.value = true
-            running.set(true)
-            startReader(serial)
-            appendLog("Connected at " + baudRate + " baud.")
-        } catch (failure: Exception) {
-            runCatching { connection.close() }
-            throw failure
+        val candidates = baudCandidates(device, preferredBaudRate)
+        var lastFailure: Exception? = null
+
+        for (baud in candidates) {
+            var connection: UsbDeviceConnection? = null
+            var serial: UsbSerialPort? = null
+            try {
+                connection = usbManager.openDevice(device)
+                    ?: error("Android could not open the USB device.")
+                serial = driver.ports.firstOrNull()
+                    ?: error("The USB adapter did not expose a serial port.")
+                serial.open(connection)
+                serial.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+
+                while (incoming.tryReceive().isSuccess) { }
+                usbConnection = connection
+                port = serial
+                connectedDeviceName = "USB " + device.vendorId.toString(16) + ":" + device.productId.toString(16)
+                running.set(true)
+                startReader(serial)
+
+                appendLog("Testing baud rate " + baud + "…")
+                sendCommand("M115", 6_000L)
+
+                preferences.edit().putInt(baudPreferenceKey(device), baud).apply()
+                UsbPrinterRuntime.isConnected.value = true
+                appendLog("Connected and verified at " + baud + " baud.")
+                return@withContext baud
+            } catch (failure: Exception) {
+                lastFailure = failure
+                appendLog(baud.toString() + " baud did not respond: " + (failure.message ?: "no firmware reply"))
+                running.set(false)
+                runCatching { serial?.close() }
+                runCatching { connection?.close() }
+                if (port === serial) port = null
+                if (usbConnection === connection) usbConnection = null
+                connectedDeviceName = null
+                UsbPrinterRuntime.isConnected.value = false
+                kotlinx.coroutines.delay(300)
+                while (incoming.tryReceive().isSuccess) { }
+            }
         }
+
+        error(
+            "Could not establish printer communication at any tested baud rate (" +
+                candidates.joinToString() + "). Last error: " +
+                (lastFailure?.message ?: "no response from printer") +
+                ". Check the USB cable/OTG adapter and close OctoPrint or any other host controlling the printer."
+        )
     }
 
     private fun startReader(serial: UsbSerialPort) {
