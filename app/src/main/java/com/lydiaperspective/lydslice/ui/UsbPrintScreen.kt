@@ -816,6 +816,7 @@ fun UsbPrintScreen(
                         OutlinedButton(
                             enabled = connected && gcodeFile != null && !isPrinting &&
                                 (resumeAvailable || acknowledgedCommands > 0) &&
+                                selectedGcodeFingerprint != null && selectedGcodeFingerprint == resumeGcodeFingerprint &&
                                 resumeAfterCommands.toIntOrNull()?.let { it in 1 until totalCommands } == true,
                             onClick = { showContinueConfirmation = true }
                         ) { Text("Continue from command") }
