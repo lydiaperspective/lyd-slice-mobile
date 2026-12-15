@@ -253,7 +253,7 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Bed level assessment", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Record the measured nozzle-to-bed gap at five points after the printer is safely positioned at each point. Use the same measuring method and units at every point. This stage does not move the printer or run an unverified G29/probe routine.",
+                        "Record the measured nozzle-to-bed gap at five points after the printer is safely positioned at each point. Use the same feeler gauge or measuring method and units at every point; do not force the gauge or nozzle. This stage does not move the printer or run an unverified G29/probe routine.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -278,10 +278,9 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                             DiagnosticResult(point, "%.3f mm (%.3f mm vs center)".format(java.util.Locale.US, reading, offset))
                         }
                         Text(
-                            if (bedSpread <= 0.05) "The entered measurements are closely grouped. Confirm with a repeat check before marking the bed level."
-                            else "The readings differ by %.3f mm. Review mechanical bed levelling before calibrating the global Z offset.".format(java.util.Locale.US, bedSpread),
+                            "Compare the measured spread with the repeatability of your measuring method and the printer's mechanical requirements. If the points differ, correct the bed mechanically and repeat these measurements before Z-offset calibration.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (bedSpread <= 0.05) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text("Enter all five measurements to calculate point-to-point variation and offsets relative to the center.", style = MaterialTheme.typography.bodySmall)
