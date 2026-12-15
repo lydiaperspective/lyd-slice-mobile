@@ -706,7 +706,7 @@ private fun parseTemperature(line: String?, sensor: String): String? {
     if (line.isNullOrBlank()) return null
     val normalized = line.replace(" ", "")
     val match = Regex(
-        Regex.escape(sensor) + "(?:0)?:([0-9]+(?:\\\\.[0-9]+)?)(?:/([0-9]+(?:\\\\.[0-9]+)?))?"
+        Regex.escape(sensor) + "(?:0)?:([0-9]+(?:\\.[0-9]+)?)(?:/([0-9]+(?:\\.[0-9]+)?))?"
     ).find(normalized) ?: return null
     val currentValue = match.groupValues[1]
     val targetValue = match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
