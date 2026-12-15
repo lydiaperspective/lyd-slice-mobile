@@ -57,6 +57,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.navigation:navigation-compose:2.9.5")
+    implementation("com.github.mik3y:usb-serial-for-android:3.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
