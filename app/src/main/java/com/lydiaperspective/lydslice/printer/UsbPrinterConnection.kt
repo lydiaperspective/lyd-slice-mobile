@@ -260,11 +260,21 @@ class UsbPrinterConnection(context: Context) : Closeable {
             lines.count { normalizeLine(it) != null }
         }
         require(total > 0) { "The selected file contains no G-code commands." }
+        val layerMarker = Regex("^\\s*;\\s*(?:LAYER_CHANGE|LAYER\\s*:\\s*\\d+)", RegexOption.IGNORE_CASE)
+        val totalLayers = BufferedReader(FileReader(file)).useLines { lines ->
+            lines.count { layerMarker.containsMatchIn(it) }
+        }
+        UsbPrinterRuntime.currentLayer.value = 0
+        UsbPrinterRuntime.totalLayers.value = totalLayers
         var completed = 0
         var pauseDrained = false
         BufferedReader(FileReader(file)).use { reader ->
             while (true) {
                 val raw = reader.readLine() ?: break
+                if (layerMarker.containsMatchIn(raw)) {
+                    UsbPrinterRuntime.currentLayer.value =
+                        (UsbPrinterRuntime.currentLayer.value + 1).coerceAtMost(totalLayers)
+                }
                 val command = normalizeLine(raw) ?: continue
                 if (paused.value && !pauseDrained) {
                     sendCommand("M400")
