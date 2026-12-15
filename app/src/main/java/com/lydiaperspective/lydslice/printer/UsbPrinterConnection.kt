@@ -48,7 +48,8 @@ class UsbPrinterConnection(context: Context) : Closeable {
 
     private fun baudCandidates(device: UsbDevice, preferred: Int): List<Int> {
         val saved = savedBaudRate(device)
-        return listOfNotNull(saved, preferred.takeIf { it > 0 }, 250000, 115200, 57600, 38400, 19200, 9600, 230400)
+        // Always honor the rate entered in the connection screen first.
+        return listOfNotNull(preferred.takeIf { it > 0 }, saved, 250000, 115200, 57600, 38400, 19200, 9600, 230400)
             .distinct()
     }
     private val readerExecutor = Executors.newSingleThreadExecutor()
@@ -78,10 +79,10 @@ class UsbPrinterConnection(context: Context) : Closeable {
     }
 
     /**
-     * Tries common serial rates and verifies each with a read-only M115 handshake.
+     * Verifies the user-entered serial rate first; optionally tries common rates with a read-only M115 handshake.
      * The selected rate is persisted only after a complete firmware acknowledgement.
      */
-    suspend fun connect(device: UsbDevice, preferredBaudRate: Int): Int = withContext(Dispatchers.IO) {
+    suspend fun connect(device: UsbDevice, preferredBaudRate: Int, autoDetect: Boolean = true): Int = withContext(Dispatchers.IO) {
         check(usbManager.hasPermission(device)) {
             "Android USB permission has not been granted. Approve the USB prompt and tap Connect again."
         }
@@ -89,7 +90,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
         val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager)
             .firstOrNull { it.device.deviceId == device.deviceId }
             ?: error("No supported USB serial driver was found for this device.")
-        val candidates = baudCandidates(device, preferredBaudRate)
+        val candidates = if (autoDetect) baudCandidates(device, preferredBaudRate) else listOf(preferredBaudRate)
         var lastFailure: Exception? = null
 
         for (baud in candidates) {
