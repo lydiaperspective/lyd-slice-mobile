@@ -52,6 +52,7 @@ import com.lydiaperspective.lydslice.printer.UsbPrinterConnection
 import com.lydiaperspective.lydslice.printer.UsbPrinterRuntime
 import com.lydiaperspective.lydslice.printer.UsbPrintService
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -81,10 +82,13 @@ fun UsbPrintScreen(
     var toolpathLayers by remember { mutableStateOf<List<List<ToolpathSegment>>>(emptyList()) }
     var selectedPreviewLayer by remember { mutableStateOf(0f) }
     var selectedGcodeEstimateSeconds by remember { mutableStateOf<Long?>(null) }
+    var selectedGcodeFingerprint by remember { mutableStateOf<String?>(null) }
+    val resumeGcodeFingerprint by UsbPrinterRuntime.resumeGcodeFingerprint.collectAsState()
     val loadToolpath: (File) -> Unit = { file ->
         scope.launch {
             toolpathLayers = withContext(Dispatchers.IO) { readToolpathLayers(file) }
             selectedGcodeEstimateSeconds = withContext(Dispatchers.IO) { readGcodeEstimateSeconds(file) }
+            selectedGcodeFingerprint = withContext(Dispatchers.IO) { sha256File(file) }
             selectedPreviewLayer = 0f
         }
     }
@@ -188,6 +192,7 @@ fun UsbPrintScreen(
             UsbPrinterRuntime.acknowledgedCommands.value = saved.getInt("acknowledged", 0)
             UsbPrinterRuntime.totalCommands.value = saved.getInt("total", 0)
             UsbPrinterRuntime.resumeAvailable.value = saved.getBoolean("available", false)
+            UsbPrinterRuntime.resumeGcodeFingerprint.value = saved.getString("fingerprint", null)
         }
     }
     LaunchedEffect(resumeAvailable, acknowledgedCommands) {
@@ -277,6 +282,17 @@ fun UsbPrintScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Continue after the selected number of acknowledged G-code commands. The default is the last command acknowledged by the app: $acknowledgedCommands of $totalCommands.")
+                    if ((resumeAvailable || acknowledgedCommands > 0) && gcodeFile != null) {
+                        Text(
+                            if (selectedGcodeFingerprint == resumeGcodeFingerprint)
+                                "Selected G-code matches the interrupted job."
+                            else
+                                "To continue, select the exact same G-code file used for the interrupted job.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (selectedGcodeFingerprint == resumeGcodeFingerprint)
+                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                    }
                     OutlinedTextField(
                         value = resumeAfterCommands,
                         onValueChange = { value -> if (value.isEmpty() || value.all(Char::isDigit)) resumeAfterCommands = value },
@@ -843,6 +859,19 @@ fun UsbPrintScreen(
     }
 }
 
+
+private fun sha256File(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(32 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
 
 private fun parseTemperature(line: String?, sensor: String): Pair<String, String?>? {
     if (line.isNullOrBlank()) return null
