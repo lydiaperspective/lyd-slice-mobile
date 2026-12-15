@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
@@ -64,6 +65,7 @@ fun UsbPrintScreen(
     var status by remember { mutableStateOf("Connect the printer using a USB OTG adapter.") }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var baudRate by remember { mutableStateOf("250000") }
+    var autoDetectBaud by remember { mutableStateOf(true) }
     var gcodeFile by remember { mutableStateOf<File?>(null) }
     var gcodeName by remember { mutableStateOf<String?>(null) }
     val isPrinting by UsbPrinterRuntime.isPrinting.collectAsState()
@@ -271,13 +273,28 @@ fun UsbPrintScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                     if (!connected) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Auto-detect baud rate", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (autoDetectBaud) "Try the entered rate first, then test other common rates."
+                                    else "Only try the baud rate entered below.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = autoDetectBaud, onCheckedChange = { autoDetectBaud = it })
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = baudRate,
                                 onValueChange = { value ->
                                     if (value.all(Char::isDigit) && value.length <= 6) baudRate = value
                                 },
-                                label = { Text("Preferred baud rate") },
+                                label = { Text("Baud rate") },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true
                             )
@@ -290,17 +307,23 @@ fun UsbPrintScreen(
                                             connection.requestPermission(device)
                                             status = "Approve Android's USB permission prompt, then tap Connect again."
                                         } else {
-                                            status = "Detecting printer baud rate…"
-                                            val detectedRate = connection.connect(device, rate)
+                                            status = if (autoDetectBaud)
+                                                "Trying " + rate + " baud first, then detecting if needed…"
+                                            else
+                                                "Trying only " + rate + " baud…"
+                                            val detectedRate = connection.connect(device, rate, autoDetectBaud)
                                             baudRate = detectedRate.toString()
-                                            status = "Connected and verified at " + detectedRate + " baud. This rate is saved for this USB device."
+                                            status = if (autoDetectBaud)
+                                                "Connected and verified at " + detectedRate + " baud. This rate is saved for this USB device."
+                                            else
+                                                "Connected and verified at your entered rate of " + detectedRate + " baud."
                                             connectionError = null
                                         }
                                     } catch (failure: Exception) {
                                         connectionError = failure.message ?: "Could not connect to USB printer."
                                     }
                                 }
-                            }) { Text("Auto-connect") }
+                            }) { Text(if (autoDetectBaud) "Auto-connect" else "Connect") }
                         }
                     }
                 }
