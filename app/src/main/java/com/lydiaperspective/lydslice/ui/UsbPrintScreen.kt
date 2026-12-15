@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -51,6 +55,8 @@ import com.lydiaperspective.lydslice.printer.UsbPrintService
 import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.SystemClock
 
 @Composable
@@ -73,6 +79,14 @@ fun UsbPrintScreen(
     var autoDetectBaud by remember { mutableStateOf(true) }
     var gcodeFile by remember { mutableStateOf<File?>(null) }
     var gcodeName by remember { mutableStateOf<String?>(null) }
+    var toolpathLayers by remember { mutableStateOf<List<List<ToolpathSegment>>>(emptyList()) }
+    var selectedPreviewLayer by remember { mutableStateOf(0f) }
+    val loadToolpath: (File) -> Unit = { file ->
+        scope.launch {
+            toolpathLayers = withContext(Dispatchers.IO) { readToolpathLayers(file) }
+            selectedPreviewLayer = 0f
+        }
+    }
     val isPrinting by UsbPrinterRuntime.isPrinting.collectAsState()
     val printProgress by UsbPrinterRuntime.progress.collectAsState()
     val currentLayer by UsbPrinterRuntime.currentLayer.collectAsState()
@@ -143,6 +157,7 @@ fun UsbPrintScreen(
                 } ?: kotlin.error("Android could not read the selected G-code file.")
                 require(file.length() > 0L) { "The selected G-code file is empty." }
                 gcodeFile = file
+                loadToolpath(file)
                 gcodeName = name
                 status = "Loaded " + name
                 connectionError = null
@@ -400,6 +415,30 @@ fun UsbPrintScreen(
                     }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Layer visualizer", style = MaterialTheme.typography.titleSmall)
+                    if (toolpathLayers.isNotEmpty()) {
+                        val previewIndex = selectedPreviewLayer.toInt().coerceIn(0, toolpathLayers.lastIndex)
+                        Text("Toolpath preview · layer ${previewIndex + 1} of ${toolpathLayers.size}",
+                            style = MaterialTheme.typography.bodyMedium)
+                        ToolpathLayerCanvas(
+                            segments = toolpathLayers[previewIndex],
+                            modifier = Modifier.fillMaxWidth().height(210.dp)
+                        )
+                        if (toolpathLayers.size > 1) {
+                            Slider(
+                                value = selectedPreviewLayer.coerceIn(0f, toolpathLayers.lastIndex.toFloat()),
+                                onValueChange = { selectedPreviewLayer = it },
+                                valueRange = 0f..toolpathLayers.lastIndex.toFloat(),
+                                steps = (toolpathLayers.size - 2).coerceAtLeast(0)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Extrusion path", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                            Text("Travel move", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else {
+                        Text("Select a G-code file to load its layer toolpaths.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (totalLayers > 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                             repeat(24) { index ->
@@ -638,6 +677,7 @@ fun UsbPrintScreen(
                     if (currentGcodePath != null && File(currentGcodePath).isFile) {
                         OutlinedButton(enabled = !isPrinting, onClick = {
                             gcodeFile = File(currentGcodePath)
+                            loadToolpath(File(currentGcodePath))
                             gcodeName = File(currentGcodePath).name
                             status = "Using the currently sliced G-code."
                             connectionError = null
@@ -720,4 +760,113 @@ private fun formatPrintDuration(seconds: Long): String {
     return if (hours > 0) "%dh %02dm".format(hours, minutes)
     else if (minutes > 0) "%dm %02ds".format(minutes, remainder)
     else "%ds".format(remainder)
+}
+
+
+private data class ToolpathSegment(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val extrusion: Boolean
+)
+
+private fun readToolpathLayers(file: File): List<List<ToolpathSegment>> {
+    val layers = mutableListOf<List<ToolpathSegment>>()
+    var layer = mutableListOf<ToolpathSegment>()
+    var sawLayerMarker = false
+    var x = 0.0
+    var y = 0.0
+    var e = 0.0
+    var absolutePositioning = true
+    var absoluteExtrusion = true
+    val layerMarker = Regex("^\\\\s*;\\\\s*(?:LAYER_CHANGE|LAYER\\\\s*:\\\\s*\\\\d+)", RegexOption.IGNORE_CASE)
+    val axisPattern = Regex("([XYE])([-+]?[0-9]*\\\\.?[0-9]+)", RegexOption.IGNORE_CASE)
+
+    file.forEachLine { raw ->
+        if (layerMarker.containsMatchIn(raw)) {
+            if (sawLayerMarker) {
+                if (layer.isNotEmpty()) layers.add(layer)
+                layer = mutableListOf()
+            }
+            sawLayerMarker = true
+            return@forEachLine
+        }
+        val command = raw.substringBefore(';').trim()
+        when (command.uppercase()) {
+            "G90" -> { absolutePositioning = true; return@forEachLine }
+            "G91" -> { absolutePositioning = false; return@forEachLine }
+            "M82" -> { absoluteExtrusion = true; return@forEachLine }
+            "M83" -> { absoluteExtrusion = false; return@forEachLine }
+        }
+        if (command.startsWith("G92", true)) {
+            axisPattern.findAll(command).forEach { match ->
+                val value = match.groupValues[2].toDoubleOrNull() ?: return@forEach
+                when (match.groupValues[1].uppercase()) {
+                    "X" -> x = value
+                    "Y" -> y = value
+                    "E" -> e = value
+                }
+            }
+            return@forEachLine
+        }
+        if (!(command.startsWith("G0 ", true) || command.startsWith("G1 ", true) ||
+                command.equals("G0", true) || command.equals("G1", true))) return@forEachLine
+        var nextX = x
+        var nextY = y
+        var nextE = e
+        axisPattern.findAll(command).forEach { match ->
+            val value = match.groupValues[2].toDoubleOrNull() ?: return@forEach
+            when (match.groupValues[1].uppercase()) {
+                "X" -> nextX = if (absolutePositioning) value else x + value
+                "Y" -> nextY = if (absolutePositioning) value else y + value
+                "E" -> nextE = if (absoluteExtrusion) value else e + value
+            }
+        }
+        if (nextX != x || nextY != y) {
+            val isExtrusion = if (absoluteExtrusion) nextE > e + 0.00001 else nextE > e + 0.00001
+            layer.add(ToolpathSegment(x.toFloat(), y.toFloat(), nextX.toFloat(), nextY.toFloat(), isExtrusion))
+        }
+        x = nextX
+        y = nextY
+        e = nextE
+    }
+    if (layer.isNotEmpty()) layers.add(layer)
+    return layers
+}
+
+@Composable
+private fun ToolpathLayerCanvas(segments: List<ToolpathSegment>, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val travel = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val surface = MaterialTheme.colorScheme.surfaceVariant
+    Canvas(modifier.background(surface, MaterialTheme.shapes.medium)) {
+        if (segments.isEmpty()) return@Canvas
+        val minX = segments.minOf { minOf(it.startX, it.endX) }
+        val maxX = segments.maxOf { maxOf(it.startX, it.endX) }
+        val minY = segments.minOf { minOf(it.startY, it.endY) }
+        val maxY = segments.maxOf { maxOf(it.startY, it.endY) }
+        val spanX = (maxX - minX).coerceAtLeast(0.1f)
+        val spanY = (maxY - minY).coerceAtLeast(0.1f)
+        val scale = minOf((size.width - 24f) / spanX, (size.height - 24f) / spanY)
+        val offsetX = (size.width - spanX * scale) / 2f
+        val offsetY = (size.height - spanY * scale) / 2f
+        segments.forEach { segment ->
+            val start = Offset(
+                offsetX + (segment.startX - minX) * scale,
+                size.height - offsetY - (segment.startY - minY) * scale
+            )
+            val end = Offset(
+                offsetX + (segment.endX - minX) * scale,
+                size.height - offsetY - (segment.endY - minY) * scale
+            )
+            drawLine(
+                color = if (segment.extrusion) primary else travel,
+                start = start,
+                end = end,
+                strokeWidth = if (segment.extrusion) 2.2f else 1.0f,
+                cap = StrokeCap.Round
+            )
+        }
+    }
 }
