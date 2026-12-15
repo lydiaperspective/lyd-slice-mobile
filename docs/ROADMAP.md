@@ -78,11 +78,11 @@
 ## Phase 7 — Guided printer setup and calibration
 - [x] Add a read-only USB diagnostic stage for firmware identity, endstop states, EEPROM/configuration report, current position, and temperatures
 - [x] Save diagnostic snapshots separately for each printer profile
-- [ ] Parse firmware responses into structured capabilities and confidence-labelled values
-- [ ] Add guided endstop-state verification without assuming switch polarity
+- [x] Parse firmware responses into structured capabilities and confidence-labelled values (initial M92/M203/M201 and M119 review)
+- [ ] Add guided endstop-state verification without assuming switch polarity (read-only state display added; physical transition test still pending)
 - [ ] Verify firmware-specific homing and bed-levelling routines before offering motion tests
 - [ ] Add individually confirmed, bounded axis homing/travel checks with abort handling
-- [ ] Establish usable bed footprint independently from firmware travel limits
+- [ ] Establish usable bed footprint independently from firmware travel limits (profile envelope and verification warning now displayed)
 - [ ] Add guided nozzle-to-bed Z-offset calibration and persist verified results
 - [ ] Add calibration report export and profile backup/restore
 
