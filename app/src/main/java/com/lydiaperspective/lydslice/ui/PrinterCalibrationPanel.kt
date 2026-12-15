@@ -1,5 +1,7 @@
 package com.lydiaperspective.lydslice.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +43,7 @@ internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
     val connection = remember(context) { UsbPrinterRuntime.connection(context) }
     val connected by UsbPrinterRuntime.isConnected.collectAsState()
     var running by remember { mutableStateOf(false) }
+    var pendingExportText by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Connect the printer in the Print tab, then run the read-only checks.") }
     var error by remember { mutableStateOf<String?>(null) }
     var report by remember(profileId) {
@@ -48,6 +51,29 @@ internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
             context.getSharedPreferences("printer_calibration", 0)
                 .getString(profileId, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         )
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val textToExport = pendingExportText
+        pendingExportText = null
+        if (uri != null && textToExport != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                            it.write(textToExport)
+                        } ?: error("Android could not open the selected destination.")
+                    }
+                    status = "Diagnostic report exported successfully."
+                    error = null
+                } catch (failure: Exception) {
+                    error = failure.message ?: "Could not save the diagnostic report."
+                    status = "Diagnostic export failed."
+                }
+            }
+        }
     }
 
     Card(Modifier.fillMaxWidth()) {
@@ -106,6 +132,37 @@ internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
             ) {
                 if (running) CircularProgressIndicator() else Text("Run read-only diagnostics")
             }
+            OutlinedButton(
+                onClick = {
+                    val saved = report ?: return@OutlinedButton
+                    val capturedAt = java.text.SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss z",
+                        java.util.Locale.getDefault()
+                    ).format(java.util.Date(saved.optLong("capturedAt")))
+                    pendingExportText = buildString {
+                        appendLine("Lyd Slice - Read-only printer diagnostics")
+                        appendLine("Printer profile: ${saved.optString("profileName", profileName)}")
+                        appendLine("Profile ID: ${saved.optString("profileId", profileId)}")
+                        appendLine("Captured: $capturedAt")
+                        appendLine()
+                        listOf("M115" to "Firmware identification", "M119" to "Endstop status",
+                            "M503" to "Stored printer configuration", "M114" to "Current position",
+                            "M105" to "Temperature readings").forEach { (command, label) ->
+                            appendLine("=== $label ($command) ===")
+                            appendLine(saved.optString(command).ifBlank { "No response recorded" })
+                            appendLine()
+                        }
+                        appendLine("Note: These are firmware-reported readings, not verified physical travel limits or a calibrated nozzle-to-bed offset.")
+                    }
+                    val safeName = saved.optString("profileName", "printer")
+                        .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+                        .trim('-')
+                        .ifBlank { "printer" }
+                    exportLauncher.launch("printer-diagnostics-$safeName.txt")
+                },
+                enabled = report != null && !running,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Export diagnostics (.txt)") }
             OutlinedButton(
                 onClick = {
                     report = null
