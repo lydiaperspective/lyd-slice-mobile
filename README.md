@@ -46,15 +46,68 @@ The workflow assigns a monotonically increasing Android version code and publish
 
 ### Add Slice Mobile in Obtainium
 
-1. Install and open Obtainium.
-2. Choose **Add App**.
-3. Paste the repository URL: `https://github.com/lydiaperspective/lyd-slice-mobile`.
-4. Select the GitHub Releases source if Obtainium asks for a source type.
-5. Enable inclusion of prereleases, because the rolling development release is marked as a prerelease.
-6. Confirm that the APK asset selected is `lyd-slice-dev.apk`, then add the app.
-7. Run **Check for updates**. Future successful pushes to `main` will publish a new version for Obtainium to detect.
+1. Install Obtainium from its [official GitHub releases](https://github.com/ImranR98/Obtainium/releases).
+2. Open Obtainium and choose **Add App**.
+3. Enter this repository URL as the app source: `https://github.com/lydiaperspective/lyd-slice-mobile`.
+4. Use **GitHub Releases** as the source type if Obtainium asks.
+5. Enable **Include prereleases**. This is essential: the rolling `dev` release is deliberately marked as a prerelease.
+6. If an APK asset filter is available, set it to `^lyd-slice-dev\\.apk# Lyd Slice Mobile
 
-The first install may require allowing Obtainium to install apps from that source in Android settings. Obtainium checks and downloads updates; Android still displays its normal installation confirmation where required.
+Native Android 3D-print preparation app for importing STL models, arranging a build plate, configuring print settings, slicing, and sending G-code over USB serial or (planned) OctoPrint.
+
+## Current status
+
+The app integrates an ARM64 OrcaSlicer-derived native engine for local STL slicing, with an interactive 3D model view and G-code toolpath preview. USB printing now uses a connected-device foreground service with a persistent progress notification, notification pause/resume/stop actions, and a partial CPU wake lock during active jobs. The USB serial session is shared outside the Compose screen so navigating away does not close it. Device discovery, Android USB permission handling, firmware/temperature queries, and acknowledgement-based G-code streaming are included. USB hardware communication and print behaviour still require testing on the target Robo 3D R1 Plus.
+
+## Target hardware
+
+- Android 16 (API 36)
+- Samsung Galaxy Tab S10 Lite
+- Robo 3D R1 Plus
+- OctoPrint
+
+## Project structure
+
+- `app/` — Android application and Compose UI
+- `app/src/main/java/com/lydiaperspective/lydslice/data/` — printer, model, and print-setting data types
+- `app/src/main/java/com/lydiaperspective/lydslice/ui/` — application screens and theme
+- `docs/ROADMAP.md` — implementation plan and technical decisions
+
+## Install and update with Obtainium
+
+Slice Mobile publishes a rolling development APK as a GitHub prerelease named **Development build**. Obtainium can monitor that release and install each new APK.
+
+### One-time maintainer setup (required for update-compatible APKs)
+
+The development APK must be signed with the same private key for every release. The GitHub Actions workflow expects these repository Actions secrets:
+
+- `ANDROID_SIGNING_KEYSTORE_BASE64` — Base64-encoded contents of a dedicated JKS signing keystore.
+- `ANDROID_SIGNING_STORE_PASSWORD` — keystore password.
+- `ANDROID_SIGNING_KEY_ALIAS` — key alias.
+- `ANDROID_SIGNING_KEY_PASSWORD` — key password.
+
+Create a dedicated development key (keep the keystore and passwords backed up securely; never commit them):
+
+```bash
+keytool -genkeypair -v -keystore lyd-slice-dev.jks -alias lyd-slice-dev -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 lyd-slice-dev.jks
+```
+
+Add the four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**. Use the alias entered above. Do not share the keystore or passwords. Losing this key prevents Android from installing future updates over builds signed with it.
+
+The workflow assigns a monotonically increasing Android version code and publishes the signed APK as `lyd-slice-dev.apk` on the rolling `dev` prerelease. Pull requests continue to produce unsigned-debug test artifacts only; they do not replace the Obtainium release.
+
+ so Obtainium selects the intended development APK rather than another release asset.
+7. Check the detected app/release details and confirm the selected APK is exactly `lyd-slice-dev.apk`.
+8. Add the app, then use **Check for updates** once to verify Obtainium can see the current development release.
+
+The first install may require allowing Obtainium to install apps from that source in Android settings. Obtainium checks and downloads updates; Android still displays its normal installation confirmation where required. Future successful pushes to `main` run the Android build workflow and update the rolling `dev` prerelease. Obtainium can then detect the newer APK during its next update check.
+
+### Switching from an earlier debug build
+
+Android only permits an in-place update when the new APK is signed with the same signing certificate as the installed app. If an earlier Slice Mobile build was installed directly from Android Studio or another debug-build workflow, its certificate may differ from the stable development signing key used for Obtainium releases.
+
+If Android reports a signature/package conflict, do not repeatedly retry the install. First export or otherwise preserve any app data you need, if the app provides a way to do so. Uninstalling the old app may delete its local data; only uninstall it once you are prepared for that possibility. Then install `lyd-slice-dev.apk` through Obtainium. Future releases signed with the same development key should update in place.
 
 ## Open in Android Studio
 
