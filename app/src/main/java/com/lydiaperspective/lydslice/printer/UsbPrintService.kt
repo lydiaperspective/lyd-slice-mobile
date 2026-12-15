@@ -29,6 +29,7 @@ class UsbPrintService : Service() {
         const val ACTION_RESUME = "com.lydiaperspective.lydslice.action.RESUME_USB_PRINT"
         const val ACTION_STOP = "com.lydiaperspective.lydslice.action.STOP_USB_PRINT"
         const val EXTRA_GCODE_PATH = "gcode_path"
+        const val EXTRA_START_AFTER_COMMANDS = "start_after_commands"
         private const val CHANNEL_ID = "usb_printing"
         private const val NOTIFICATION_ID = 4107
     }
@@ -57,8 +58,9 @@ class UsbPrintService : Service() {
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
+                val startAfter = intent.getIntExtra(EXTRA_START_AFTER_COMMANDS, 0).coerceAtLeast(0)
                 startAsForeground()
-                if (printJob?.isActive != true) startPrint(File(path), startId)
+                if (printJob?.isActive != true) startPrint(File(path), startAfter, startId)
             }
             ACTION_PAUSE -> {
                 UsbPrinterRuntime.pauseState.value = true
@@ -94,12 +96,14 @@ class UsbPrintService : Service() {
             .apply { setReferenceCounted(false); acquire() }
     }
 
-    private fun startPrint(file: File, startId: Int) {
+    private fun startPrint(file: File, startAfterCommands: Int, startId: Int) {
         UsbPrinterRuntime.error.value = null
         UsbPrinterRuntime.isPrinting.value = true
         UsbPrinterRuntime.isPaused.value = false
         UsbPrinterRuntime.pauseState.value = false
         UsbPrinterRuntime.progress.value = 0f
+        UsbPrinterRuntime.acknowledgedCommands.value = startAfterCommands
+        UsbPrinterRuntime.resumeAvailable.value = startAfterCommands > 0
         UsbPrinterRuntime.currentLayer.value = 0
         UsbPrinterRuntime.totalLayers.value = 0
         UsbPrinterRuntime.estimatedPrintTimeSeconds.value = readEstimatedPrintSeconds(file)
@@ -115,7 +119,10 @@ class UsbPrintService : Service() {
         }
         printJob = serviceScope.launch {
             try {
-                connection.streamGcode(file, UsbPrinterRuntime.pauseState) { done, total ->
+                connection.streamGcode(file, UsbPrinterRuntime.pauseState, startAfterCommands) { done, total ->
+                    UsbPrinterRuntime.acknowledgedCommands.value = done
+                    UsbPrinterRuntime.totalCommands.value = total
+                    UsbPrinterRuntime.resumeAvailable.value = done > 0 && done < total
                     UsbPrinterRuntime.progress.value = done.toFloat() / total.coerceAtLeast(1)
                     UsbPrinterRuntime.message.value = "Sent $done of $total commands"
                     updateNotification()
@@ -127,7 +134,10 @@ class UsbPrintService : Service() {
                 throw cancelled
             } catch (failure: Exception) {
                 UsbPrinterRuntime.error.value = failure.message ?: "G-code transfer failed."
-                UsbPrinterRuntime.message.value = "Transfer stopped"
+                UsbPrinterRuntime.message.value = "Transfer stopped at acknowledged command ${UsbPrinterRuntime.acknowledgedCommands.value}"
+                UsbPrinterRuntime.resumeAvailable.value =
+                    UsbPrinterRuntime.acknowledgedCommands.value > 0 &&
+                        UsbPrinterRuntime.acknowledgedCommands.value < UsbPrinterRuntime.totalCommands.value
             } finally {
                 temperatureJob?.cancel()
                 temperatureJob = null
