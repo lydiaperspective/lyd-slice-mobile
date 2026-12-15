@@ -99,6 +99,7 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.pauseState.value = false
         UsbPrinterRuntime.progress.value = 0f
         UsbPrinterRuntime.message.value = "Sending G-code…"
+        updateNotification()
         printJob = serviceScope.launch {
             try {
                 connection.streamGcode(file, UsbPrinterRuntime.pauseState) { done, total ->
@@ -171,7 +172,7 @@ class UsbPrintService : Service() {
         val paused = UsbPrinterRuntime.isPaused.value
         val progress = (UsbPrinterRuntime.progress.value * 100).toInt().coerceIn(0, 100)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_print)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("Lyd Slice · USB print")
             .setContentText(UsbPrinterRuntime.message.value)
             .setContentIntent(openApp)
