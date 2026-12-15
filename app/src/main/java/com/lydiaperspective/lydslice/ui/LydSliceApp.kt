@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.lydiaperspective.lydslice.ui.PrinterCalibrationPanel
 import com.lydiaperspective.lydslice.data.ModelPlacement
 import com.lydiaperspective.lydslice.data.PrintProfile
 import com.lydiaperspective.lydslice.data.PrintProfileStore
@@ -1119,6 +1120,9 @@ private fun PrinterScreen(
                 label = { Text("Printer profile name") },
                 singleLine = true
             )
+        }
+        item {
+            PrinterCalibrationPanel(profile.id, profile.name)
         }
         item {
             Text("Build volume", style = MaterialTheme.typography.titleLarge)
