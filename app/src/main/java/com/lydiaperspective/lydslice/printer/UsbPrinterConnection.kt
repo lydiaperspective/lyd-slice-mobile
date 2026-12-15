@@ -300,6 +300,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
             }
         }
         UsbPrinterRuntime.currentLayer.value = 0
+        commandIndex = 0
         BufferedReader(FileReader(file)).use { reader ->
             while (true) {
                 val raw = reader.readLine() ?: break
