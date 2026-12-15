@@ -84,6 +84,13 @@ fun UsbPrintScreen(
     var selectedGcodeEstimateSeconds by remember { mutableStateOf<Long?>(null) }
     var selectedGcodeFingerprint by remember { mutableStateOf<String?>(null) }
     val resumeGcodeFingerprint by UsbPrinterRuntime.resumeGcodeFingerprint.collectAsState()
+    val recoveryState by UsbPrinterRuntime.recoveryState.collectAsState()
+    LaunchedEffect(selectedGcodeFingerprint, resumeGcodeFingerprint, acknowledgedCommands) {
+        if (selectedGcodeFingerprint != null &&
+            selectedGcodeFingerprint == resumeGcodeFingerprint && acknowledgedCommands > 0) {
+            resumeAfterCommands = acknowledgedCommands.toString()
+        }
+    }
     val loadToolpath: (File) -> Unit = { file ->
         scope.launch {
             toolpathLayers = withContext(Dispatchers.IO) { readToolpathLayers(file) }
@@ -793,6 +800,30 @@ fun UsbPrintScreen(
                     if (acknowledgedCommands > 0) {
                         Text(
                             "Last acknowledged checkpoint: $acknowledgedCommands of $totalCommands commands",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    recoveryState?.let { state ->
+                        Text(
+                            "Recovered position · X ${state.x?.let { "%.2f".format(it) } ?: "?"}  " +
+                                "Y ${state.y?.let { "%.2f".format(it) } ?: "?"}  " +
+                                "Z ${state.z?.let { "%.2f".format(it) } ?: "?"}  " +
+                                "E ${state.e?.let { "%.2f".format(it) } ?: "?"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Modes: ${if (state.absoluteAxes) "absolute XYZ" else "relative XYZ"} · " +
+                                "${if (state.absoluteExtrusion) "absolute E" else "relative E"} · " +
+                                "Tool T${state.activeTool} · Layer ${state.layer}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Targets: hotend ${state.hotendTarget?.let { "$it°C" } ?: "unknown"} · " +
+                                "bed ${state.bedTarget?.let { "$it°C" } ?: "unknown"} · " +
+                                "fan ${state.fanSpeed?.toString() ?: "unknown"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
