@@ -60,7 +60,7 @@ fun UsbPrintScreen(
     val log by connection.log.collectAsState()
     val temperature by connection.lastTemperature.collectAsState()
     var devices by remember { mutableStateOf(emptyList<UsbDevice>()) }
-    var connected by remember { mutableStateOf(false) }
+    val connected by UsbPrinterRuntime.isConnected.collectAsState()
     var status by remember { mutableStateOf("Connect the printer using a USB OTG adapter.") }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var baudRate by remember { mutableStateOf("115200") }
@@ -212,7 +212,6 @@ fun UsbPrintScreen(
                             Button(enabled = !isPrinting, onClick = {
                                 scope.launch {
                                     connection.disconnect()
-                                    connected = false
                                     status = "Disconnected"
                                 }
                             }) { Text("Disconnect") }
@@ -251,7 +250,6 @@ fun UsbPrintScreen(
                                             status = "Approve Android's USB permission prompt, then tap Connect again."
                                         } else {
                                             connection.connect(device, rate)
-                                            connected = true
                                             status = "Connected. Check firmware communication before printing."
                                             connectionError = null
                                         }
