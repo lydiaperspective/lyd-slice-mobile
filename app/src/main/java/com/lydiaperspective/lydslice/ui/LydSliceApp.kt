@@ -74,7 +74,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 private enum class AppTab(val label: String) {
-    Workspace("Workspace"), Settings("Settings"), Printer("Printer")
+    Workspace("Workspace"), Print("Print"), Settings("Settings"), Printer("Printer")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,6 +204,7 @@ fun LydSliceApp() {
                             Icon(
                                 imageVector = when (tab) {
                                     AppTab.Workspace -> Icons.Default.ViewInAr
+                                    AppTab.Print -> Icons.Default.Print
                                     AppTab.Settings, AppTab.Printer -> Icons.Default.Settings
                                 },
                                 contentDescription = tab.label
@@ -346,6 +347,11 @@ fun LydSliceApp() {
                     }
                 },
                 onExport = { gcodeExporter.launch(pendingGcodeName) }
+            )
+            AppTab.Print -> UsbPrintScreen(
+                modifier = Modifier.padding(padding),
+                currentGcodePath = completedGcodePath,
+                currentPrinterName = activePrinter.name
             )
             AppTab.Settings -> SettingsScreen(
                 modifier = Modifier.padding(padding), settings = settings, printer = activePrinter,
