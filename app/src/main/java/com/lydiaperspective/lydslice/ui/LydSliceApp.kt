@@ -430,8 +430,13 @@ fun LydSliceApp() {
                     PrinterProfileStore.saveCustom(context, customPrinterProfiles.toList())
                     PrinterProfileStore.saveSelectedId(context, updated.id)
                 },
-                onAddCustom = {
-                    val created = PrinterProfile(name = "My Custom Printer")
+                onAddCustom = { profileName ->
+                    val template = activePrinter
+                    val created = template.copy(
+                        id = UUID.randomUUID().toString(),
+                        name = profileName,
+                        isBuiltIn = false
+                    )
                     completedGcodePath = null
                     sliceDetails = ""
                     sliceMessage = "Printer changed. Slice again to update G-code."
@@ -1065,7 +1070,7 @@ private fun PrinterScreen(
     profiles: List<PrinterProfile>,
     onSelectProfile: (PrinterProfile) -> Unit,
     onProfileChange: (PrinterProfile) -> Unit,
-    onAddCustom: () -> Unit,
+    onAddCustom: (String) -> Unit,
     onDeleteCustom: (PrinterProfile) -> Unit
 ) {
     var printerMenu by remember { mutableStateOf(false) }
@@ -1073,6 +1078,59 @@ private fun PrinterScreen(
     var flavorMenu by remember { mutableStateOf(false) }
     var nozzleMenu by remember { mutableStateOf(false) }
     var confirmDeletePrinter by remember { mutableStateOf(false) }
+    var showCreateProfileDialog by remember { mutableStateOf(false) }
+    var newProfileName by remember { mutableStateOf("") }
+    var createProfileError by remember { mutableStateOf<String?>(null) }
+    if (showCreateProfileDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showCreateProfileDialog = false
+                createProfileError = null
+            },
+            title = { Text("Create printer profile") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Give this printer a name. The new profile starts with the currently selected printer's settings, which you can review and edit below.")
+                    OutlinedTextField(
+                        value = newProfileName,
+                        onValueChange = {
+                            newProfileName = it
+                            createProfileError = null
+                        },
+                        label = { Text("Profile name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    createProfileError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val name = newProfileName.trim()
+                    when {
+                        name.isBlank() -> createProfileError = "Enter a name for this printer profile."
+                        profiles.any { it.name.equals(name, ignoreCase = true) } ->
+                            createProfileError = "A printer profile with that name already exists."
+                        else -> {
+                            onAddCustom(name)
+                            newProfileName = ""
+                            createProfileError = null
+                            showCreateProfileDialog = false
+                        }
+                    }
+                }) { Text("Create profile") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = {
+                    showCreateProfileDialog = false
+                    createProfileError = null
+                }) { Text("Cancel") }
+            }
+        )
+    }
     if (confirmDeletePrinter) {
         AlertDialog(
             onDismissRequest = { confirmDeletePrinter = false },
@@ -1104,7 +1162,11 @@ private fun PrinterScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddCustom) { Icon(Icons.Default.Add, null); Text(" Add custom") }
+                Button(onClick = {
+                    newProfileName = if (profile.name.contains("Robo 3D R1 Plus", ignoreCase = true))
+                        "My Robo 3D R1 Plus" else "My ${profile.name}"
+                    showCreateProfileDialog = true
+                }) { Icon(Icons.Default.Add, null); Text(" Add printer") }
                 if (!profile.isBuiltIn) OutlinedButton(onClick = { confirmDeletePrinter = true }) {
                     Icon(Icons.Default.Delete, null); Text(" Delete")
                 }
