@@ -128,7 +128,14 @@ class UsbPrinterConnection(context: Context) : Closeable {
         log.value = (log.value + message).takeLast(150)
     }
 
-    suspend fun sendCommand(command: String, timeoutMs: Long = COMMAND_TIMEOUT_MS): List<String> =
+    private fun timeoutForCommand(command: String): Long = when (command.trim().substringBefore(' ').uppercase()) {
+        "M109", "M190" -> 15 * 60 * 1_000L
+        "G28", "G29" -> 3 * 60 * 1_000L
+        "M400" -> 2 * 60 * 1_000L
+        else -> COMMAND_TIMEOUT_MS
+    }
+
+    suspend fun sendCommand(command: String, timeoutMs: Long = timeoutForCommand(command)): List<String> =
         commandMutex.withLock {
             withContext(Dispatchers.IO) {
                 val serial = port ?: error("Printer is not connected.")
