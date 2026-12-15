@@ -184,6 +184,12 @@ fun UsbPrintScreen(
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
     }
+    LaunchedEffect(resumeAvailable, acknowledgedCommands) {
+        if (resumeAvailable && resumeAfterCommands.isBlank() && acknowledgedCommands > 0) {
+            resumeAfterCommands = acknowledgedCommands.toString()
+        }
+    }
+
     LaunchedEffect(connected, isPrinting) {
         if (connected && !isPrinting) {
             while (connected && !isPrinting) {
