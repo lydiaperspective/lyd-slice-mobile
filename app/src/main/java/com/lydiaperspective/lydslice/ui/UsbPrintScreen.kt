@@ -754,13 +754,13 @@ fun UsbPrintScreen(
 }
 
 
-private fun parseTemperature(line: String?, sensor: String): Pair<String, String>? {
+private fun parseTemperature(line: String?, sensor: String): Pair<String, String?>? {
     if (line.isNullOrBlank()) return null
     val normalized = line.replace(" ", "")
     val match = Regex(
         Regex.escape(sensor) + "(?:0)?:([0-9]+(?:\\.[0-9]+)?)(?:/([0-9]+(?:\\.[0-9]+)?))?"
     ).find(normalized) ?: return null
-    return match.groupValues[1] to match.groupValues.getOrNull(2).orEmpty().ifBlank { "0" }
+    return match.groupValues[1] to match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
 }
 
 @Composable
