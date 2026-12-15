@@ -73,6 +73,9 @@ fun UsbPrintScreen(
     var pendingStartFile by remember { mutableStateOf<File?>(null) }
     var showStartConfirmation by remember { mutableStateOf(false) }
     var showStopConfirmation by remember { mutableStateOf(false) }
+    var jogStep by remember { mutableStateOf(1.0) }
+    var pendingHome by remember { mutableStateOf<String?>(null) }
+    var manualControlBusy by remember { mutableStateOf(false) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -130,6 +133,44 @@ fun UsbPrintScreen(
     }
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
+    }
+
+    if (pendingHome != null) {
+        val axis = pendingHome!!
+        AlertDialog(
+            onDismissRequest = { pendingHome = null },
+            title = { Text(if (axis == "Z") "Home Z axis?" else "Home X and Y axes?") },
+            text = {
+                Text(
+                    if (axis == "Z") {
+                        "The Robo 3D R1 Plus uses a Z endstop arrangement that has behaved unexpectedly before. Make sure the bed and nozzle area are clear, keep your hand near the printer's power switch, and watch the entire homing movement. Do not proceed if the Z switch or carriage position looks abnormal."
+                    } else {
+                        "Make sure the X/Y travel area is clear and watch the printer while it homes. Stop if an axis moves in the wrong direction or contacts an obstruction."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val target = pendingHome ?: return@Button
+                    pendingHome = null
+                    scope.launch {
+                        manualControlBusy = true
+                        try {
+                            connection.sendCommand(if (target == "Z") "G28 Z" else "G28 X Y", 180_000L)
+                            status = "Homing " + target + " completed."
+                            connectionError = null
+                        } catch (failure: Exception) {
+                            connectionError = failure.message ?: "Homing command failed."
+                        } finally {
+                            manualControlBusy = false
+                        }
+                    }
+                }) { Text("Home axis") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingHome = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showStartConfirmation) {
@@ -290,6 +331,183 @@ fun UsbPrintScreen(
                         }) { Text("Temperatures (M105)") }
                     }
                     temperature?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Manual movement", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Use only while connected and not printing. Verify the travel area is clear and supervise every movement.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = { pendingHome = "XY" }
+                        ) { Text("Home X / Y") }
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = { pendingHome = "Z" }
+                        ) { Text("Home Z") }
+                    }
+                    Text("Jog distance", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.1, 1.0, 10.0).forEach { step ->
+                            if (jogStep == step) {
+                                Button(onClick = { jogStep = step }, enabled = !manualControlBusy) {
+                                    Text(if (step == 0.1) "0.1 mm" else "${step.toInt()} mm")
+                                }
+                            } else {
+                                OutlinedButton(onClick = { jogStep = step }, enabled = !manualControlBusy) {
+                                    Text(if (step == 0.1) "0.1 mm" else "${step.toInt()} mm")
+                                }
+                            }
+                        }
+                    }
+                    Text("X / Y movement", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = {
+                                scope.launch {
+                                    manualControlBusy = true
+                                    try {
+                                        connection.sendCommand("G91")
+                                        try {
+                                            connection.sendCommand("G1 Y${jogStep} F1800")
+                                        } finally {
+                                            connection.sendCommand("G90")
+                                        }
+                                        status = "Moved Y +${jogStep} mm"
+                                        connectionError = null
+                                    } catch (failure: Exception) {
+                                        connectionError = failure.message ?: "Jog movement failed."
+                                    } finally { manualControlBusy = false }
+                                }
+                            }
+                        ) { Text("Y +  ↑") }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = {
+                                scope.launch {
+                                    manualControlBusy = true
+                                    try {
+                                        connection.sendCommand("G91")
+                                        try {
+                                            connection.sendCommand("G1 X-${jogStep} F1800")
+                                        } finally {
+                                            connection.sendCommand("G90")
+                                        }
+                                        status = "Moved X -${jogStep} mm"
+                                        connectionError = null
+                                    } catch (failure: Exception) {
+                                        connectionError = failure.message ?: "Jog movement failed."
+                                    } finally { manualControlBusy = false }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("X −  ←") }
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = {
+                                scope.launch {
+                                    manualControlBusy = true
+                                    try {
+                                        connection.sendCommand("G91")
+                                        try {
+                                            connection.sendCommand("G1 X${jogStep} F1800")
+                                        } finally {
+                                            connection.sendCommand("G90")
+                                        }
+                                        status = "Moved X +${jogStep} mm"
+                                        connectionError = null
+                                    } catch (failure: Exception) {
+                                        connectionError = failure.message ?: "Jog movement failed."
+                                    } finally { manualControlBusy = false }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("X +  →") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = {
+                                scope.launch {
+                                    manualControlBusy = true
+                                    try {
+                                        connection.sendCommand("G91")
+                                        try {
+                                            connection.sendCommand("G1 Y-${jogStep} F1800")
+                                        } finally {
+                                            connection.sendCommand("G90")
+                                        }
+                                        status = "Moved Y -${jogStep} mm"
+                                        connectionError = null
+                                    } catch (failure: Exception) {
+                                        connectionError = failure.message ?: "Jog movement failed."
+                                    } finally { manualControlBusy = false }
+                                }
+                            }
+                        ) { Text("Y −  ↓") }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Text("Z movement", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = {
+                                scope.launch {
+                                    manualControlBusy = true
+                                    try {
+                                        connection.sendCommand("G91")
+                                        try {
+                                            connection.sendCommand("G1 Z${jogStep} F180")
+                                        } finally {
+                                            connection.sendCommand("G90")
+                                        }
+                                        status = "Moved Z +${jogStep} mm"
+                                        connectionError = null
+                                    } catch (failure: Exception) {
+                                        connectionError = failure.message ?: "Z jog failed."
+                                    } finally { manualControlBusy = false }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Z +  ↑") }
+                        OutlinedButton(
+                            enabled = connected && !isPrinting && !manualControlBusy,
+                            onClick = {
+                                scope.launch {
+                                    manualControlBusy = true
+                                    try {
+                                        connection.sendCommand("G91")
+                                        try {
+                                            connection.sendCommand("G1 Z-${jogStep} F180")
+                                        } finally {
+                                            connection.sendCommand("G90")
+                                        }
+                                        status = "Moved Z -${jogStep} mm"
+                                        connectionError = null
+                                    } catch (failure: Exception) {
+                                        connectionError = failure.message ?: "Z jog failed."
+                                    } finally { manualControlBusy = false }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Z −  ↓") }
+                    }
+                    if (manualControlBusy) {
+                        Text("Sending movement command…", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
