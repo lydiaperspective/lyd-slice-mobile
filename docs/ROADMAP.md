@@ -55,11 +55,25 @@
 - [x] Stream G-code one command at a time and wait for firmware acknowledgements
 - [x] Add software pause/resume at acknowledged command boundaries with planner drain
 - [x] Add explicit print-start confirmation and stop-transfer heater-off requests
+- [x] Move active G-code streaming into an Android connected-device foreground service
+- [x] Add persistent progress notification with pause/resume/stop actions
+- [x] Hold a partial CPU wake lock during active USB printing and keep the display awake while the print screen is visible
 - [ ] Verify USB adapter/serial driver and baud rate against the physical Robo 3D R1 Plus
 - [ ] Test disconnect/reconnect, long G-code files, firmware errors and recovery
 - [ ] Validate pause/stop behaviour on the target firmware before relying on it for unattended use
 - [ ] Add continuous live temperature polling and richer job telemetry
 - [ ] Add optional USB-device attachment notification and persistent connection settings
+
+## Phase 6 — Camera monitoring and print timelapses
+- [ ] Add an opt-in camera setup screen with preview, permission handling, and camera positioning guidance
+- [ ] Capture periodic still frames during a print and assemble/export a timelapse after completion
+- [ ] Offer configurable capture intervals, resolution/quality, storage limits, and automatic cleanup
+- [ ] Keep camera capture in a lifecycle-managed foreground component while a print is active
+- [ ] Prototype local print-failure analysis using sampled frames (for example, detecting major print displacement, detached parts, or persistent extrusion irregularities)
+- [ ] Start with alerts and user review; collect test examples and measure false-positive/false-negative rates
+- [ ] Add optional user-configured automatic stop only after validation, with clear confirmation, safety limits, and a visible audit log
+- [ ] Ensure camera processing never blocks the USB serial sender or delays printer acknowledgements
+- [ ] Document camera privacy, local storage, and deletion controls
 
 ## Design constraints
 - Keep geometry, packing, slicing, and OctoPrint networking outside Compose UI code.
