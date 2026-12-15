@@ -409,14 +409,8 @@ fun UsbPrintScreen(
                     val layerFraction = if (totalLayers > 0) currentLayer.toFloat() / totalLayers.toFloat() else 0f
                     val layerProgress = layerFraction.coerceIn(0f, 1f)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Nozzle", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(parseTemperature(temperature, "T") ?: "— °C", style = MaterialTheme.typography.titleLarge)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Bed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(parseTemperature(temperature, "B") ?: "— °C", style = MaterialTheme.typography.titleLarge)
-                        }
+                        TemperatureReadout("Nozzle", temperature, "T", Modifier.weight(1f))
+                        TemperatureReadout("Bed", temperature, "B", Modifier.weight(1f))
                     }
                     if (temperature == null) {
                         Text("Temperature readings will appear after the first M105 response.", style = MaterialTheme.typography.bodySmall,
@@ -760,15 +754,29 @@ fun UsbPrintScreen(
 }
 
 
-private fun parseTemperature(line: String?, sensor: String): String? {
+private fun parseTemperature(line: String?, sensor: String): Pair<String, String>? {
     if (line.isNullOrBlank()) return null
     val normalized = line.replace(" ", "")
     val match = Regex(
         Regex.escape(sensor) + "(?:0)?:([0-9]+(?:\\.[0-9]+)?)(?:/([0-9]+(?:\\.[0-9]+)?))?"
     ).find(normalized) ?: return null
-    val currentValue = match.groupValues[1]
-    val targetValue = match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
-    return if (targetValue != null) "$currentValue °C / $targetValue °C" else "$currentValue °C"
+    return match.groupValues[1] to match.groupValues.getOrNull(2).orEmpty().ifBlank { "0" }
+}
+
+@Composable
+private fun TemperatureReadout(
+    label: String,
+    response: String?,
+    sensor: String,
+    modifier: Modifier = Modifier
+) {
+    val values = parseTemperature(response, sensor)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(values?.first?.let { "$it °C" } ?: "— °C", style = MaterialTheme.typography.titleLarge)
+        Text("Actual", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Target: ${values?.second ?: "—"} °C", style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 private fun formatPrintDuration(seconds: Long): String {
