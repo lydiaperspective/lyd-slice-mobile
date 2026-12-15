@@ -118,8 +118,35 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 // sending the firmware-identification handshake.
                 appendLog("USB port opened at " + baud + " baud; waiting for printer serial interface…")
                 kotlinx.coroutines.delay(PORT_STARTUP_SETTLE_MS)
-                appendLog("Testing baud rate " + baud + " with M115 (up to 15 seconds)…")
-                sendCommand("M115", FIRMWARE_HANDSHAKE_TIMEOUT_MS)
+                if (autoDetect) {
+                    appendLog("Testing baud rate " + baud + " with M115 (up to 15 seconds)…")
+                    sendCommand("M115", FIRMWARE_HANDSHAKE_TIMEOUT_MS)
+                } else {
+                    // In manual mode, keep this exact baud rate open and continue
+                    // checking for the printer indefinitely. Do not fall through to
+                    // another rate just because the controller is slow to respond.
+                    var attempt = 0
+                    while (true) {
+                        check(running.get()) {
+                            "The USB serial connection was lost while waiting for the printer."
+                        }
+                        attempt++
+                        appendLog(
+                            "Waiting for printer response at " + baud +
+                                " baud (attempt " + attempt + ")…"
+                        )
+                        try {
+                            sendCommand("M115", FIRMWARE_HANDSHAKE_TIMEOUT_MS)
+                            break
+                        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                            check(running.get()) {
+                                "The USB serial connection was lost while waiting for the printer."
+                            }
+                            appendLog("No response yet; keeping the connection open and trying again.")
+                            kotlinx.coroutines.delay(1_000L)
+                        }
+                    }
+                }
 
                 preferences.edit().putInt(baudPreferenceKey(device), baud).apply()
                 UsbPrinterRuntime.isConnected.value = true
