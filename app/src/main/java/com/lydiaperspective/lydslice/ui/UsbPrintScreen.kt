@@ -172,6 +172,14 @@ fun UsbPrintScreen(
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
     }
+    LaunchedEffect(connected, isPrinting) {
+        if (connected && !isPrinting) {
+            while (connected && !isPrinting) {
+                runCatching { connection.queryTemperature() }
+                delay(5_000L)
+            }
+        }
+    }
 
     if (pendingHome != null) {
         val axis = pendingHome!!
@@ -472,7 +480,7 @@ fun UsbPrintScreen(
                     Text("Print time", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text("Elapsed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Transfer elapsed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(formatPrintDuration(elapsedPrintSeconds), style = MaterialTheme.typography.titleMedium)
                         }
                         Column(Modifier.weight(1f)) {
@@ -482,13 +490,21 @@ fun UsbPrintScreen(
                         Column(Modifier.weight(1f)) {
                             Text("Est. remaining", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                estimatedPrintSeconds?.let { formatPrintDuration((it - elapsedPrintSeconds).coerceAtLeast(0L)) } ?: "—",
+                                if (isPrinting) estimatedPrintSeconds?.let { formatPrintDuration((it - elapsedPrintSeconds).coerceAtLeast(0L)) } ?: "—" else "—",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
                     }
                     if (isPrinting && printPaused) {
                         Text("Print transfer paused", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (estimatedPrintSeconds != null) {
+                        Text(
+                            if (isPrinting) "Remaining time is a slicer-based estimate while G-code is being sent. The printer may still be processing buffered commands."
+                            else "G-code transfer time is shown above. The app does not yet detect when the printer physically finishes the queued print.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
