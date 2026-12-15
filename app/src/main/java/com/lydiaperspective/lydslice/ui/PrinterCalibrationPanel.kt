@@ -152,7 +152,7 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                             "M503" to "Stored printer configuration", "M114" to "Current position",
                             "M105" to "Temperature readings").forEach { (command, label) ->
                             appendLine("=== $label ($command) ===")
-                            appendLine(saved.optString(command).replace("\\\\n", "\\n").ifBlank { "No response recorded" })
+                            appendLine(saved.optString(command).replace("\\\n", "\n").ifBlank { "No response recorded" })
                             appendLine()
                         }
                         appendLine("Note: These are firmware-reported readings, not verified physical travel limits or a calibrated nozzle-to-bed offset.")
@@ -191,12 +191,12 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                 DiagnosticResult("Configuration (M503)", settings)
                 DiagnosticResult("Position (M114)", position)
                 DiagnosticResult("Temperature (M105)", temperature)
-                val endstopStates = Regex("""([a-zA-Z0-9_]+):\\s*(TRIGGERED|OPEN)""")
+                val endstopStates = Regex("""([a-zA-Z0-9_]+):\s*(TRIGGERED|OPEN)""")
                     .findAll(endstops)
                     .associate { it.groupValues[1].lowercase() to it.groupValues[2].uppercase() }
-                val steps = Regex("""M92\\s+([^\\r\\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
-                val maxFeed = Regex("""M203\\s+([^\\r\\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
-                val acceleration = Regex("""M201\\s+([^\\r\\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
+                val steps = Regex("""M92\s+([^\r\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
+                val maxFeed = Regex("""M203\s+([^\r\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
+                val acceleration = Regex("""M201\s+([^\r\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
                 Text("Printable-area and motion review", style = MaterialTheme.typography.titleMedium)
                 DiagnosticResult(
                     "Configured build envelope",
