@@ -29,4 +29,5 @@ object UsbPrinterRuntime {
     val acknowledgedCommands = MutableStateFlow(0)
     val totalCommands = MutableStateFlow(0)
     val resumeAvailable = MutableStateFlow(false)
+    val resumeGcodeFingerprint = MutableStateFlow<String?>(null)
 }
