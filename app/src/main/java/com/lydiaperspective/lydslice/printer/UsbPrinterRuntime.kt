@@ -15,6 +15,7 @@ object UsbPrinterRuntime {
             instance ?: UsbPrinterConnection(context.applicationContext).also { instance = it }
         }
 
+    val isConnected = MutableStateFlow(false)
     val isPrinting = MutableStateFlow(false)
     val isPaused = MutableStateFlow(false)
     val progress = MutableStateFlow(0f)
