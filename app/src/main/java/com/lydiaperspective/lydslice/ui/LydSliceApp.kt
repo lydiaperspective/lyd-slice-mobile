@@ -2,7 +2,6 @@ package com.lydiaperspective.lydslice.ui
 
 import android.net.Uri
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -53,7 +52,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -473,6 +471,18 @@ fun LydSliceApp() {
                         activePrinter = builtInPrinterProfiles.first()
                     
 
+
+    PrinterProfileStore.saveSelectedId(context, activePrinter.id)
+                    }
+                }
+            )
+        }
+            }
+        }
+    }
+}
+
+
 @Composable
 private fun PrintingReadinessBanner() {
     val context = LocalContext.current
@@ -568,16 +578,6 @@ private fun PrintingReadinessBanner() {
         }
     }
 }
-    PrinterProfileStore.saveSelectedId(context, activePrinter.id)
-                    }
-                }
-            )
-        }
-            }
-        }
-    }
-}
-
 
 private fun getDisplayFileName(context: android.content.Context, uri: Uri): String {
     val queriedName = runCatching {
