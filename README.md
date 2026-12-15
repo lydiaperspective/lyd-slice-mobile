@@ -20,6 +20,42 @@ The app integrates an ARM64 OrcaSlicer-derived native engine for local STL slici
 - `app/src/main/java/com/lydiaperspective/lydslice/ui/` — application screens and theme
 - `docs/ROADMAP.md` — implementation plan and technical decisions
 
+## Install and update with Obtainium
+
+Slice Mobile publishes a rolling development APK as a GitHub prerelease named **Development build**. Obtainium can monitor that release and install each new APK.
+
+### One-time maintainer setup (required for update-compatible APKs)
+
+The development APK must be signed with the same private key for every release. The GitHub Actions workflow expects these repository Actions secrets:
+
+- `ANDROID_SIGNING_KEYSTORE_BASE64` — Base64-encoded contents of a dedicated JKS signing keystore.
+- `ANDROID_SIGNING_STORE_PASSWORD` — keystore password.
+- `ANDROID_SIGNING_KEY_ALIAS` — key alias.
+- `ANDROID_SIGNING_KEY_PASSWORD` — key password.
+
+Create a dedicated development key (keep the keystore and passwords backed up securely; never commit them):
+
+```bash
+keytool -genkeypair -v -keystore lyd-slice-dev.jks -alias lyd-slice-dev -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 lyd-slice-dev.jks
+```
+
+Add the four values under GitHub repository **Settings → Secrets and variables → Actions → New repository secret**. Use the alias entered above. Do not share the keystore or passwords. Losing this key prevents Android from installing future updates over builds signed with it.
+
+The workflow assigns a monotonically increasing Android version code and publishes the signed APK as `lyd-slice-dev.apk` on the rolling `dev` prerelease. Pull requests continue to produce unsigned-debug test artifacts only; they do not replace the Obtainium release.
+
+### Add Slice Mobile in Obtainium
+
+1. Install and open Obtainium.
+2. Choose **Add App**.
+3. Paste the repository URL: `https://github.com/lydiaperspective/lyd-slice-mobile`.
+4. Select the GitHub Releases source if Obtainium asks for a source type.
+5. Enable inclusion of prereleases, because the rolling development release is marked as a prerelease.
+6. Confirm that the APK asset selected is `lyd-slice-dev.apk`, then add the app.
+7. Run **Check for updates**. Future successful pushes to `main` will publish a new version for Obtainium to detect.
+
+The first install may require allowing Obtainium to install apps from that source in Android settings. Obtainium checks and downloads updates; Android still displays its normal installation confirmation where required.
+
 ## Open in Android Studio
 
 1. Clone this repository.
