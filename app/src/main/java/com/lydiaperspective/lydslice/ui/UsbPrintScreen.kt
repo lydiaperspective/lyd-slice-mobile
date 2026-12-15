@@ -45,7 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.StrokeCap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -780,8 +780,8 @@ private fun readToolpathLayers(file: File): List<List<ToolpathSegment>> {
     var e = 0.0
     var absolutePositioning = true
     var absoluteExtrusion = true
-    val layerMarker = Regex("^\\\\s*;\\\\s*(?:LAYER_CHANGE|LAYER\\\\s*:\\\\s*\\\\d+)", RegexOption.IGNORE_CASE)
-    val axisPattern = Regex("([XYE])([-+]?[0-9]*\\\\.?[0-9]+)", RegexOption.IGNORE_CASE)
+    val layerMarker = Regex("^\\s*;\\s*(?:LAYER_CHANGE|LAYER\\s*:\\s*\\d+)", RegexOption.IGNORE_CASE)
+    val axisPattern = Regex("([XYE])([-+]?[0-9]*\\.?[0-9]+)", RegexOption.IGNORE_CASE)
 
     file.forEachLine { raw ->
         if (layerMarker.containsMatchIn(raw)) {
