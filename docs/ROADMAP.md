@@ -61,7 +61,8 @@
 - [ ] Verify USB adapter/serial driver and baud rate against the physical Robo 3D R1 Plus
 - [ ] Test disconnect/reconnect, long G-code files, firmware errors and recovery
 - [ ] Validate pause/stop behaviour on the target firmware before relying on it for unattended use
-- [ ] Add continuous live temperature polling and richer job telemetry
+- [x] Add continuous live nozzle/bed temperature polling with actual and target values
+- [x] Add G-code layer tracking and slicer-estimated transfer-time display
 - [ ] Add optional USB-device attachment notification and persistent connection settings
 
 ## Phase 6 — Camera monitoring and print timelapses
@@ -78,12 +79,13 @@
 ## Phase 7 — Guided printer setup and calibration
 - [x] Add a read-only USB diagnostic stage for firmware identity, endstop states, EEPROM/configuration report, current position, and temperatures
 - [x] Save diagnostic snapshots separately for each printer profile
+- [x] Add profile-scoped five-point manual bed-gap assessment with point variation and report export
 - [x] Parse firmware responses into structured capabilities and confidence-labelled values (initial M92/M203/M201 and M119 review)
 - [ ] Add guided endstop-state verification without assuming switch polarity (read-only state display added; physical transition test still pending)
 - [ ] Verify firmware-specific homing and bed-levelling routines before offering motion tests
 - [ ] Add individually confirmed, bounded axis homing/travel checks with abort handling
 - [ ] Establish usable bed footprint independently from firmware travel limits (profile envelope and verification warning now displayed)
-- [ ] Add guided nozzle-to-bed Z-offset calibration and persist verified results
+- [ ] Add guided nozzle-to-bed Z-offset calibration and persist verified results (must remain separate from bed-plane correction)
 - [ ] Add calibration report export and profile backup/restore
 
 ## Design constraints
