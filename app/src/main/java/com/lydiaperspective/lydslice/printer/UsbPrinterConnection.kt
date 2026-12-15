@@ -308,6 +308,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 if (layerMarker.containsMatchIn(raw)) {
                     UsbPrinterRuntime.currentLayer.value =
                         (UsbPrinterRuntime.currentLayer.value + 1).coerceAtMost(totalLayers)
+                    stateTracker.accept(raw, commandIndex)
                 }
                 val command = normalizeLine(raw) ?: continue
                 commandIndex++
