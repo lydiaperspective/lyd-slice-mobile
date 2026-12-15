@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.lydiaperspective.lydslice.MainActivity
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.acknowledgedCommands.value = saved.getInt("acknowledged", 0)
         UsbPrinterRuntime.totalCommands.value = saved.getInt("total", 0)
         UsbPrinterRuntime.resumeAvailable.value = saved.getBoolean("available", false)
+        UsbPrinterRuntime.resumeGcodeFingerprint.value = saved.getString("fingerprint", null)
         createNotificationChannel()
     }
 
@@ -108,6 +110,7 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.progress.value = 0f
         UsbPrinterRuntime.acknowledgedCommands.value = startAfterCommands
         UsbPrinterRuntime.resumeAvailable.value = startAfterCommands > 0
+        UsbPrinterRuntime.resumeGcodeFingerprint.value = sha256(file)
         UsbPrinterRuntime.totalCommands.value = runCatching {
             file.useLines { lines -> lines.count { line ->
                 val command = line.substringBefore(';').trim()
@@ -161,11 +164,25 @@ class UsbPrintService : Service() {
         }
     }
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun saveRecoveryCheckpoint() {
         getSharedPreferences("usb_print_recovery", MODE_PRIVATE).edit()
             .putInt("acknowledged", UsbPrinterRuntime.acknowledgedCommands.value)
             .putInt("total", UsbPrinterRuntime.totalCommands.value)
             .putBoolean("available", UsbPrinterRuntime.resumeAvailable.value)
+            .putString("fingerprint", UsbPrinterRuntime.resumeGcodeFingerprint.value)
             .apply()
     }
 
