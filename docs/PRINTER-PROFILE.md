@@ -42,6 +42,20 @@ The app warns when PLA or ABS temperatures fall outside Robo's published materia
 
 These are advisory warnings. Filament manufacturers' instructions and the condition/calibration of the actual printer take precedence.
 
+## Owner-provided diagnostic snapshot (2026-12-15)
+
+The printer was queried through OctoPrint while connected. It reported:
+
+- `M115`: `FIRMWARE_NAME:Marlin V1 like, SRAMP V1.0`, firmware version 1.0, protocol 1.0, machine type Mendel, one extruder.
+- With X/Y homed and Z raised at the reported Z=20.00 mm: `M119` reported X min OPEN, Y min TRIGGERED, Z min OPEN.
+- After the user reported completing Z homing: `M119` reported X min OPEN, Y min TRIGGERED, Z min TRIGGERED; `M114` reported X=0.00, Y=0.00, Z=-1.00.
+- `M503`: M92 X80 Y80 Z800 E723.38; M203 X500 Y500 Z5 E25; M201 all zero; M204 S500 T1500; M205 S0 T0 B0 X10 Z0.20 E2.50; M206 X0 Y0 Z0.
+- `M420` returned `ERR|CMD NOT IMPLEMENTED|M420|`.
+
+These are owner-provided observations from this specific machine, not universal R1 Plus defaults. They suggest that the Z-min input changes from OPEN with the carriage raised to TRIGGERED at the reported home position. This is a provisional observed state transition, not yet a verified electrical polarity or proof of correct mechanical switch engagement. The reported Z=-1.00 coordinate must not be treated as a calibrated nozzle-to-bed offset without determining how this firmware establishes its home coordinate.
+
+The installed firmware identity is confirmed by the printer response, but equivalence to every source file in the owner-supplied R1PLUSFIRMWARE repository has not been established. The unsupported M420 response does not rule out the firmware's documented G29 leveling routine. Do not run G29 as a diagnostic because it initiates probing/motion.
+
 ## Before enabling production G-code
 
 Confirm from the specific printer/firmware configuration:
