@@ -44,6 +44,10 @@ class UsbPrintService : Service() {
     override fun onCreate() {
         super.onCreate()
         connection = UsbPrinterRuntime.connection(this)
+        val saved = getSharedPreferences("usb_print_recovery", MODE_PRIVATE)
+        UsbPrinterRuntime.acknowledgedCommands.value = saved.getInt("acknowledged", 0)
+        UsbPrinterRuntime.totalCommands.value = saved.getInt("total", 0)
+        UsbPrinterRuntime.resumeAvailable.value = saved.getBoolean("available", false)
         createNotificationChannel()
     }
 
@@ -104,6 +108,13 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.progress.value = 0f
         UsbPrinterRuntime.acknowledgedCommands.value = startAfterCommands
         UsbPrinterRuntime.resumeAvailable.value = startAfterCommands > 0
+        UsbPrinterRuntime.totalCommands.value = runCatching {
+            file.useLines { lines -> lines.count { line ->
+                val command = line.substringBefore(';').trim()
+                command.isNotEmpty() && !command.startsWith('(') && command != "%"
+            } }
+        }.getOrDefault(0)
+        saveRecoveryCheckpoint()
         UsbPrinterRuntime.currentLayer.value = 0
         UsbPrinterRuntime.totalLayers.value = 0
         UsbPrinterRuntime.estimatedPrintTimeSeconds.value = readEstimatedPrintSeconds(file)
@@ -125,10 +136,13 @@ class UsbPrintService : Service() {
                     UsbPrinterRuntime.resumeAvailable.value = done > 0 && done < total
                     UsbPrinterRuntime.progress.value = done.toFloat() / total.coerceAtLeast(1)
                     UsbPrinterRuntime.message.value = "Sent $done of $total commands"
+                    if (done % 25 == 0) saveRecoveryCheckpoint()
                     updateNotification()
                 }
                 UsbPrinterRuntime.progress.value = 1f
+                UsbPrinterRuntime.resumeAvailable.value = false
                 UsbPrinterRuntime.message.value = "G-code transfer complete"
+                saveRecoveryCheckpoint()
             } catch (cancelled: CancellationException) {
                 UsbPrinterRuntime.message.value = "Transfer cancelled"
                 throw cancelled
@@ -138,12 +152,21 @@ class UsbPrintService : Service() {
                 UsbPrinterRuntime.resumeAvailable.value =
                     UsbPrinterRuntime.acknowledgedCommands.value > 0 &&
                         UsbPrinterRuntime.acknowledgedCommands.value < UsbPrinterRuntime.totalCommands.value
+                saveRecoveryCheckpoint()
             } finally {
                 temperatureJob?.cancel()
                 temperatureJob = null
                 if (!stopping) finishPrint(startId)
             }
         }
+    }
+
+    private fun saveRecoveryCheckpoint() {
+        getSharedPreferences("usb_print_recovery", MODE_PRIVATE).edit()
+            .putInt("acknowledged", UsbPrinterRuntime.acknowledgedCommands.value)
+            .putInt("total", UsbPrinterRuntime.totalCommands.value)
+            .putBoolean("available", UsbPrinterRuntime.resumeAvailable.value)
+            .apply()
     }
 
     private fun stopPrint(startId: Int) {
