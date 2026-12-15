@@ -68,8 +68,13 @@ class GCodeStateTracker {
     private var state = GCodeStateSnapshot()
 
     fun accept(raw: String, commandNumber: Int = state.acknowledgedCommand + 1): GCodeStateSnapshot {
+        val isLayerMarker = Regex("^\\s*;\\s*(?:LAYER_CHANGE|LAYER\\s*:)").containsMatchIn(raw)
         val command = raw.substringBefore(';').trim()
-        if (command.isEmpty() || command.startsWith('(') || command == "%") return state
+        if (command.isEmpty() || command.startsWith('(') || command == "%") {
+            if (isLayerMarker) state = state.copy(layer = state.layer + 1, acknowledgedCommand = commandNumber,
+                capturedAtEpochMs = System.currentTimeMillis())
+            return state
+        }
         val upper = command.uppercase()
         val code = upper.substringBefore(' ')
         val args = Regex("([A-Z])\\s*([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))")
@@ -113,9 +118,6 @@ class GCodeStateTracker {
             "M220" -> next = next.copy(speedFactor = args["S"])
             "M221" -> next = next.copy(flowFactor = args["S"])
             "T0", "T1", "T2", "T3", "T4", "T5" -> next = next.copy(activeTool = code.drop(1).toInt())
-        }
-        if (Regex("^;\\s*(?:LAYER_CHANGE|LAYER\\s*:)").containsMatchIn(raw)) {
-            next = next.copy(layer = next.layer + 1)
         }
         state = next.copy(capturedAtEpochMs = System.currentTimeMillis())
         return state
