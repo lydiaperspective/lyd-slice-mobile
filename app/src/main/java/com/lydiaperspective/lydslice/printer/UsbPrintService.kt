@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.lydiaperspective.lydslice.MainActivity
-import com.lydiaperspective.lydslice.R
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +34,7 @@ class UsbPrintService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var printJob: Job? = null
+    @Volatile private var stopping = false
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var connection: UsbPrinterConnection
 
@@ -115,12 +115,7 @@ class UsbPrintService : Service() {
                 UsbPrinterRuntime.error.value = failure.message ?: "G-code transfer failed."
                 UsbPrinterRuntime.message.value = "Transfer stopped"
             } finally {
-                UsbPrinterRuntime.isPrinting.value = false
-                UsbPrinterRuntime.isPaused.value = false
-                UsbPrinterRuntime.pauseState.value = false
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                if (!stopping) finishPrint(startId)
             }
         }
     }
@@ -128,16 +123,23 @@ class UsbPrintService : Service() {
     private fun stopPrint(startId: Int) {
         UsbPrinterRuntime.message.value = "Stopping transfer and requesting heater shutdown…"
         UsbPrinterRuntime.pauseState.value = false
+        stopping = true
         printJob?.cancel()
         printJob = serviceScope.launch {
             connection.requestSafeHeaterShutdown()
-            UsbPrinterRuntime.isPrinting.value = false
-            UsbPrinterRuntime.isPaused.value = false
             UsbPrinterRuntime.message.value = "Transfer stopped; heater-off requests sent"
-            releaseWakeLock()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+            finishPrint(startId)
         }
+    }
+
+    private fun finishPrint(startId: Int) {
+        stopping = false
+        UsbPrinterRuntime.isPrinting.value = false
+        UsbPrinterRuntime.isPaused.value = false
+        UsbPrinterRuntime.pauseState.value = false
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     private fun createNotificationChannel() {
@@ -179,10 +181,11 @@ class UsbPrintService : Service() {
             .setProgress(100, progress, false)
         if (UsbPrinterRuntime.isPrinting.value) {
             builder.addAction(
-                0, if (paused) "Resume" else "Pause",
+                if (paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
+                if (paused) "Resume" else "Pause",
                 serviceAction(if (paused) ACTION_RESUME else ACTION_PAUSE, 1)
             )
-            builder.addAction(0, "Stop", serviceAction(ACTION_STOP, 2))
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceAction(ACTION_STOP, 2))
         }
         return builder.build()
     }
