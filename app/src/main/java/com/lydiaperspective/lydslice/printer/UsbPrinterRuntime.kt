@@ -26,4 +26,7 @@ object UsbPrinterRuntime {
     val totalLayers = MutableStateFlow(0)
     val estimatedPrintTimeSeconds = MutableStateFlow<Long?>(null)
     val printStartedAtElapsedRealtime = MutableStateFlow<Long?>(null)
+    val acknowledgedCommands = MutableStateFlow(0)
+    val totalCommands = MutableStateFlow(0)
+    val resumeAvailable = MutableStateFlow(false)
 }
