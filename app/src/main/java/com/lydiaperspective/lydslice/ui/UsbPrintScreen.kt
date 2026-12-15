@@ -62,7 +62,7 @@ fun UsbPrintScreen(
     val connected by UsbPrinterRuntime.isConnected.collectAsState()
     var status by remember { mutableStateOf("Connect the printer using a USB OTG adapter.") }
     var connectionError by remember { mutableStateOf<String?>(null) }
-    var baudRate by remember { mutableStateOf("115200") }
+    var baudRate by remember { mutableStateOf("250000") }
     var gcodeFile by remember { mutableStateOf<File?>(null) }
     var gcodeName by remember { mutableStateOf<String?>(null) }
     val isPrinting by UsbPrinterRuntime.isPrinting.collectAsState()
@@ -235,7 +235,7 @@ fun UsbPrintScreen(
                                 onValueChange = { value ->
                                     if (value.all(Char::isDigit) && value.length <= 6) baudRate = value
                                 },
-                                label = { Text("Baud rate") },
+                                label = { Text("Preferred baud rate") },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true
                             )
@@ -248,15 +248,17 @@ fun UsbPrintScreen(
                                             connection.requestPermission(device)
                                             status = "Approve Android's USB permission prompt, then tap Connect again."
                                         } else {
-                                            connection.connect(device, rate)
-                                            status = "Connected. Check firmware communication before printing."
+                                            status = "Detecting printer baud rate…"
+                                            val detectedRate = connection.connect(device, rate)
+                                            baudRate = detectedRate.toString()
+                                            status = "Connected and verified at " + detectedRate + " baud. This rate is saved for this USB device."
                                             connectionError = null
                                         }
                                     } catch (failure: Exception) {
                                         connectionError = failure.message ?: "Could not connect to USB printer."
                                     }
                                 }
-                            }) { Text("Connect") }
+                            }) { Text("Auto-connect") }
                         }
                     }
                 }
