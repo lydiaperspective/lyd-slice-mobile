@@ -12,11 +12,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -55,6 +57,19 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                 .getString(profileId, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         )
     }
+    val bedPointNames = listOf("Front left", "Front right", "Center", "Rear left", "Rear right")
+    val bedMeasurements = remember(profileId) {
+        val saved = context.getSharedPreferences("printer_bed_level", 0)
+            .getString(profileId, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        mutableStateListOf(*bedPointNames.map { saved?.optString(it, "").orEmpty() }.toTypedArray())
+    }
+    val numericBedValues = bedMeasurements.map { it.toDoubleOrNull() }
+    val completeBedMeasurements = numericBedValues.all { it != null }
+    val bedSpread = if (completeBedMeasurements) {
+        (numericBedValues.filterNotNull().maxOrNull()!! - numericBedValues.filterNotNull().minOrNull()!!)
+    } else null
+    val centerGap = numericBedValues.getOrNull(2)
+
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -155,6 +170,14 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                             appendLine(saved.optString(command).replace("\\\n", "\n").ifBlank { "No response recorded" })
                             appendLine()
                         }
+                        appendLine("=== Manual bed-level measurements ===")
+                        val bedSaved = context.getSharedPreferences("printer_bed_level", 0)
+                            .getString(profileId, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        bedPointNames.forEach { point ->
+                            appendLine("$point: ${bedSaved?.optString(point, "Not measured") ?: "Not measured"} mm")
+                        }
+                        appendLine("Note: Bed-level measurements are user-entered physical readings, not firmware probe data. A global Z offset cannot correct a tilted bed.")
+                        appendLine()
                         appendLine("Note: These are firmware-reported readings, not verified physical travel limits or a calibrated nozzle-to-bed offset.")
                     }
                     val safeName = saved.optString("profileName", "printer")
@@ -225,6 +248,64 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Bed level assessment", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Record the measured nozzle-to-bed gap at five points after the printer is safely positioned at each point. Use the same measuring method and units at every point. This stage does not move the printer or run an unverified G29/probe routine.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    bedPointNames.forEachIndexed { index, point ->
+                        OutlinedTextField(
+                            value = bedMeasurements[index],
+                            onValueChange = { value ->
+                                if (value.isBlank() || value.matches(Regex("[0-9]{0,3}(?:\\\\.[0-9]{0,3})?"))) {
+                                    bedMeasurements[index] = value
+                                }
+                            },
+                            label = { Text("$point gap (mm)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (bedSpread != null) {
+                        DiagnosticResult("Measured point-to-point variation", "%.3f mm".format(java.util.Locale.US, bedSpread))
+                        bedPointNames.forEachIndexed { index, point ->
+                            val reading = numericBedValues[index]!!
+                            val offset = reading - centerGap!!
+                            DiagnosticResult(point, "%.3f mm (%.3f mm vs center)".format(java.util.Locale.US, reading, offset))
+                        }
+                        Text(
+                            if (bedSpread <= 0.05) "The entered measurements are closely grouped. Confirm with a repeat check before marking the bed level."
+                            else "The readings differ by %.3f mm. Review mechanical bed levelling before calibrating the global Z offset.".format(java.util.Locale.US, bedSpread),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (bedSpread <= 0.05) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        Text("Enter all five measurements to calculate point-to-point variation and offsets relative to the center.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(
+                        onClick = {
+                            val values = JSONObject().apply {
+                                bedPointNames.forEachIndexed { index, point -> put(point, bedMeasurements[index]) }
+                                put("savedAt", System.currentTimeMillis())
+                            }
+                            context.getSharedPreferences("printer_bed_level", 0)
+                                .edit().putString(profileId, values.toString()).apply()
+                            status = "Bed-level measurements saved to this printer profile."
+                            error = null
+                        },
+                        enabled = bedMeasurements.any { it.isNotBlank() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save bed measurements") }
+                    Text(
+                        "Important: these measurements assess bed-plane variation only. They do not set Z offset. Adjusting Z offset changes the overall nozzle height; it cannot correct a bed that is tilted or warped. Z-offset calibration remains a separate verified step.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Text(
                 "Stage 1 is read-only. It collects firmware data and compares it with the selected profile. Physical endstop activation, safe homing, printable-area measurement, gantry clearance, bed-levelling and Z-offset checks remain separate supervised stages; the app will not mark the printer ready based on firmware values alone.",
