@@ -10,11 +10,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -83,13 +84,13 @@ fun UsbPrintScreen(
     val printPaused by UsbPrinterRuntime.isPaused.collectAsState()
     val serviceError by UsbPrinterRuntime.error.collectAsState()
     LaunchedEffect(isPrinting, printStartedAt) {
-        if (!isPrinting || printStartedAt == null) {
-            elapsedPrintSeconds = 0L
-        } else {
+        val startedAt = printStartedAt
+        if (startedAt != null) {
             while (isPrinting) {
-                elapsedPrintSeconds = ((SystemClock.elapsedRealtime() - (printStartedAt ?: SystemClock.elapsedRealtime())) / 1000L).coerceAtLeast(0L)
+                elapsedPrintSeconds = ((SystemClock.elapsedRealtime() - startedAt) / 1000L).coerceAtLeast(0L)
                 delay(1_000L)
             }
+            elapsedPrintSeconds = ((SystemClock.elapsedRealtime() - startedAt) / 1000L).coerceAtLeast(0L)
         }
     }
     var pendingStartFile by remember { mutableStateOf<File?>(null) }
@@ -703,10 +704,12 @@ fun UsbPrintScreen(
 
 private fun parseTemperature(line: String?, sensor: String): String? {
     if (line.isNullOrBlank()) return null
-    val key = Regex("(?:^|\\\\s)" + Regex.escape(sensor) + "(?:0)?\\\\s*:\\s*([0-9]+(?:\\\\.[0-9]+)?)")
-    val target = Regex("(?:^|\\\\s)" + Regex.escape(sensor) + "(?:0)?\\\\s*:\\s*[0-9]+(?:\\\\.[0-9]+)?\\\\s*/\\\\s*([0-9]+(?:\\\\.[0-9]+)?)")
-    val currentValue = key.find(line)?.groupValues?.getOrNull(1) ?: return null
-    val targetValue = target.find(line)?.groupValues?.getOrNull(1)
+    val normalized = line.replace(" ", "")
+    val match = Regex(
+        Regex.escape(sensor) + "(?:0)?:([0-9]+(?:\\\\.[0-9]+)?)(?:/([0-9]+(?:\\\\.[0-9]+)?))?"
+    ).find(normalized) ?: return null
+    val currentValue = match.groupValues[1]
+    val targetValue = match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
     return if (targetValue != null) "$currentValue °C / $targetValue °C" else "$currentValue °C"
 }
 
