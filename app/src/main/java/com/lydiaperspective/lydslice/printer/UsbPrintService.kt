@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.lydiaperspective.lydslice.MainActivity
 import java.io.File
@@ -34,6 +35,7 @@ class UsbPrintService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var printJob: Job? = null
+    private var temperatureJob: Job? = null
     @Volatile private var stopping = false
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var connection: UsbPrinterConnection
@@ -98,8 +100,21 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.isPaused.value = false
         UsbPrinterRuntime.pauseState.value = false
         UsbPrinterRuntime.progress.value = 0f
+        UsbPrinterRuntime.currentLayer.value = 0
+        UsbPrinterRuntime.totalLayers.value = 0
+        UsbPrinterRuntime.estimatedPrintTimeSeconds.value = readEstimatedPrintSeconds(file)
+        UsbPrinterRuntime.printStartedAtElapsedRealtime.value = SystemClock.elapsedRealtime()
         UsbPrinterRuntime.message.value = "Sending G-code…"
         updateNotification()
+        temperatureJob?.cancel()
+        temperatureJob = serviceScope.launch {
+            while (UsbPrinterRuntime.isPrinting.value) {
+                kotlinx.coroutines.delay(15_000L)
+                if (UsbPrinterRuntime.isPrinting.value && UsbPrinterRuntime.isPaused.value.not()) {
+                    runCatching { connection.queryTemperature() }
+                }
+            }
+        }
         printJob = serviceScope.launch {
             try {
                 connection.streamGcode(file, UsbPrinterRuntime.pauseState) { done, total ->
@@ -116,6 +131,8 @@ class UsbPrintService : Service() {
                 UsbPrinterRuntime.error.value = failure.message ?: "G-code transfer failed."
                 UsbPrinterRuntime.message.value = "Transfer stopped"
             } finally {
+                temperatureJob?.cancel()
+                temperatureJob = null
                 if (!stopping) finishPrint(startId)
             }
         }
@@ -136,11 +153,28 @@ class UsbPrintService : Service() {
     private fun finishPrint(startId: Int) {
         stopping = false
         UsbPrinterRuntime.isPrinting.value = false
+        UsbPrinterRuntime.printStartedAtElapsedRealtime.value = null
         UsbPrinterRuntime.isPaused.value = false
         UsbPrinterRuntime.pauseState.value = false
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
+    }
+
+
+    private fun readEstimatedPrintSeconds(file: File): Long? {
+        val header = runCatching {
+            file.useLines { lines ->
+                lines.firstOrNull { it.contains("estimated printing time", ignoreCase = true) }
+            }
+        }.getOrNull() ?: return null
+        val value = header.substringAfter('=').trim()
+        val match = Regex("(?:(\\d+)h)?\\s*(?:(\\d+)m)?\\s*(?:(\\d+)s)?")
+            .matchEntire(value) ?: return null
+        val hours = match.groupValues[1].toLongOrNull() ?: 0L
+        val minutes = match.groupValues[2].toLongOrNull() ?: 0L
+        val seconds = match.groupValues[3].toLongOrNull() ?: 0L
+        return (hours * 3600 + minutes * 60 + seconds).takeIf { it > 0L }
     }
 
     private fun createNotificationChannel() {
