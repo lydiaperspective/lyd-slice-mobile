@@ -1183,7 +1183,7 @@ private fun PrinterScreen(
             )
         }
         item {
-            PrinterCalibrationPanel(profile.id, profile.name)
+            PrinterCalibrationPanel(profile)
         }
         item {
             Text("Build volume", style = MaterialTheme.typography.titleLarge)
