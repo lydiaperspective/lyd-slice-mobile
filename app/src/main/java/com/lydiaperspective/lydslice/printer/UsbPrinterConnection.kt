@@ -254,6 +254,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
         file: File,
         paused: StateFlow<Boolean>,
         startAfterCommands: Int = 0,
+        recoveryState: GCodeStateSnapshot? = null,
         onProgress: (Int, Int, GCodeStateSnapshot) -> Unit
     ) = withContext(Dispatchers.IO) {
         require(file.isFile && file.length() > 0L) { "Select a non-empty G-code file." }
@@ -298,6 +299,21 @@ class UsbPrinterConnection(context: Context) : Closeable {
             }
             if (absoluteExtrusion && lastAbsoluteE != null) {
                 sendCommand("G92 E" + lastAbsoluteE.toString())
+            }
+            // Restore non-motion modal state from the last acknowledged checkpoint.
+            // XYZ is deliberately not moved or redefined: the user must verify the
+            // physical nozzle/bed state before continuing an interrupted print.
+            recoveryState?.let { saved ->
+                sendCommand(if (saved.unitsInMillimeters) "G21" else "G20")
+                sendCommand(if (saved.absoluteAxes) "G90" else "G91")
+                sendCommand(if (saved.absoluteExtrusion) "M82" else "M83")
+                if (saved.activeTool in 0..5) sendCommand("T${saved.activeTool}")
+                saved.e?.let { sendCommand("G92 E$it") }
+                saved.hotendTarget?.let { sendCommand("M104 S$it") }
+                saved.bedTarget?.let { sendCommand("M140 S$it") }
+                saved.fanSpeed?.let { if (it <= 0) sendCommand("M107") else sendCommand("M106 S$it") }
+                saved.speedFactor?.let { sendCommand("M220 S$it") }
+                saved.flowFactor?.let { sendCommand("M221 S$it") }
             }
         }
         UsbPrinterRuntime.currentLayer.value = 0
