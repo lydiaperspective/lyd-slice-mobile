@@ -48,6 +48,19 @@
 - Upload G-code and optionally start a print only after explicit confirmation
 - Display upload and print progress
 
+## Phase 5 — Direct USB printing
+- [x] Add Android USB host serial-device discovery and permission request flow
+- [x] Add serial connection with configurable baud rate
+- [x] Add firmware identification and temperature query commands
+- [x] Stream G-code one command at a time and wait for firmware acknowledgements
+- [x] Add software pause/resume at acknowledged command boundaries with planner drain
+- [x] Add explicit print-start confirmation and stop-transfer heater-off requests
+- [ ] Verify USB adapter/serial driver and baud rate against the physical Robo 3D R1 Plus
+- [ ] Test disconnect/reconnect, long G-code files, firmware errors and recovery
+- [ ] Validate pause/stop behaviour on the target firmware before relying on it for unattended use
+- [ ] Add continuous live temperature polling and richer job telemetry
+- [ ] Add optional USB-device attachment notification and persistent connection settings
+
 ## Design constraints
 - Keep geometry, packing, slicing, and OctoPrint networking outside Compose UI code.
 - Treat print-time optimization as an objective requiring a real slicer estimate; the current auto-orientation score is only a geometric heuristic and does not simulate supports or slice time.
