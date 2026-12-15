@@ -81,9 +81,11 @@ fun UsbPrintScreen(
     var gcodeName by remember { mutableStateOf<String?>(null) }
     var toolpathLayers by remember { mutableStateOf<List<List<ToolpathSegment>>>(emptyList()) }
     var selectedPreviewLayer by remember { mutableStateOf(0f) }
+    var selectedGcodeEstimateSeconds by remember { mutableStateOf<Long?>(null) }
     val loadToolpath: (File) -> Unit = { file ->
         scope.launch {
             toolpathLayers = withContext(Dispatchers.IO) { readToolpathLayers(file) }
+            selectedGcodeEstimateSeconds = withContext(Dispatchers.IO) { readGcodeEstimateSeconds(file) }
             selectedPreviewLayer = 0f
         }
     }
@@ -478,6 +480,7 @@ fun UsbPrintScreen(
                     }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Print time", style = MaterialTheme.typography.titleSmall)
+                    val totalEstimateSeconds = estimatedPrintSeconds ?: selectedGcodeEstimateSeconds
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text("Transfer elapsed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -485,12 +488,12 @@ fun UsbPrintScreen(
                         }
                         Column(Modifier.weight(1f)) {
                             Text("Estimated total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(estimatedPrintSeconds?.let(::formatPrintDuration) ?: "Unavailable", style = MaterialTheme.typography.titleMedium)
+                            Text(totalEstimateSeconds?.let(::formatPrintDuration) ?: "Unavailable", style = MaterialTheme.typography.titleMedium)
                         }
                         Column(Modifier.weight(1f)) {
                             Text("Est. remaining", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                if (isPrinting) estimatedPrintSeconds?.let { formatPrintDuration((it - elapsedPrintSeconds).coerceAtLeast(0L)) } ?: "—" else "—",
+                                if (isPrinting) totalEstimateSeconds?.let { formatPrintDuration((it - elapsedPrintSeconds).coerceAtLeast(0L)) } ?: "—" else "—",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
@@ -498,7 +501,7 @@ fun UsbPrintScreen(
                     if (isPrinting && printPaused) {
                         Text("Print transfer paused", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium)
                     }
-                    if (estimatedPrintSeconds != null) {
+                    if (totalEstimateSeconds != null) {
                         Text(
                             if (isPrinting) "Remaining time is a slicer-based estimate while G-code is being sent. The printer may still be processing buffered commands."
                             else "G-code transfer time is shown above. The app does not yet detect when the printer physically finishes the queued print.",
@@ -885,4 +888,17 @@ private fun ToolpathLayerCanvas(segments: List<ToolpathSegment>, modifier: Modif
             )
         }
     }
+}
+
+
+private fun readGcodeEstimateSeconds(file: File): Long? {
+    val header = runCatching {
+        file.useLines { lines -> lines.firstOrNull { it.contains("estimated printing time", ignoreCase = true) } }
+    }.getOrNull() ?: return null
+    val match = Regex("(?:(\\\\d+)h)?\\\\s*(?:(\\\\d+)m)?\\\\s*(?:(\\\\d+)s)?")
+        .matchEntire(header.substringAfter('=').trim()) ?: return null
+    val hours = match.groupValues[1].toLongOrNull() ?: 0L
+    val minutes = match.groupValues[2].toLongOrNull() ?: 0L
+    val seconds = match.groupValues[3].toLongOrNull() ?: 0L
+    return (hours * 3600 + minutes * 60 + seconds).takeIf { it > 0L }
 }
