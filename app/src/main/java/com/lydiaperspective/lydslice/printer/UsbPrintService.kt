@@ -50,6 +50,7 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.totalCommands.value = saved.getInt("total", 0)
         UsbPrinterRuntime.resumeAvailable.value = saved.getBoolean("available", false)
         UsbPrinterRuntime.resumeGcodeFingerprint.value = saved.getString("fingerprint", null)
+        UsbPrinterRuntime.recoveryState.value = GCodeStateSnapshot.fromJson(saved.getString("state", null))
         createNotificationChannel()
     }
 
@@ -111,6 +112,7 @@ class UsbPrintService : Service() {
         UsbPrinterRuntime.acknowledgedCommands.value = startAfterCommands
         UsbPrinterRuntime.resumeAvailable.value = startAfterCommands > 0
         UsbPrinterRuntime.resumeGcodeFingerprint.value = sha256(file)
+        if (startAfterCommands == 0) UsbPrinterRuntime.recoveryState.value = GCodeStateSnapshot()
         UsbPrinterRuntime.totalCommands.value = runCatching {
             file.useLines { lines -> lines.count { line ->
                 val command = line.substringBefore(';').trim()
@@ -133,13 +135,15 @@ class UsbPrintService : Service() {
         }
         printJob = serviceScope.launch {
             try {
-                connection.streamGcode(file, UsbPrinterRuntime.pauseState, startAfterCommands) { done, total ->
+                connection.streamGcode(file, UsbPrinterRuntime.pauseState, startAfterCommands) { done, total, snapshot ->
+                    UsbPrinterRuntime.recoveryState.value = snapshot
                     UsbPrinterRuntime.acknowledgedCommands.value = done
                     UsbPrinterRuntime.totalCommands.value = total
                     UsbPrinterRuntime.resumeAvailable.value = done > 0 && done < total
                     UsbPrinterRuntime.progress.value = done.toFloat() / total.coerceAtLeast(1)
                     UsbPrinterRuntime.message.value = "Sent $done of $total commands"
-                    if (done % 25 == 0) saveRecoveryCheckpoint()
+                    // Persist frequently enough that a cable reset or process death loses very little state.
+                    if (done % 10 == 0) saveRecoveryCheckpoint()
                     updateNotification()
                 }
                 UsbPrinterRuntime.progress.value = 1f
@@ -183,7 +187,8 @@ class UsbPrintService : Service() {
             .putInt("total", UsbPrinterRuntime.totalCommands.value)
             .putBoolean("available", UsbPrinterRuntime.resumeAvailable.value)
             .putString("fingerprint", UsbPrinterRuntime.resumeGcodeFingerprint.value)
-            .apply()
+            .putString("state", UsbPrinterRuntime.recoveryState.value?.toJson())
+            .commit()
     }
 
     private fun stopPrint(startId: Int) {
