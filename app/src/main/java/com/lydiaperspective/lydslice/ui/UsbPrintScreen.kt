@@ -200,6 +200,8 @@ fun UsbPrintScreen(
             UsbPrinterRuntime.totalCommands.value = saved.getInt("total", 0)
             UsbPrinterRuntime.resumeAvailable.value = saved.getBoolean("available", false)
             UsbPrinterRuntime.resumeGcodeFingerprint.value = saved.getString("fingerprint", null)
+            UsbPrinterRuntime.recoveryState.value =
+                com.lydiaperspective.lydslice.printer.GCodeStateSnapshot.fromJson(saved.getString("state", null))
         }
     }
     LaunchedEffect(resumeAvailable, acknowledgedCommands) {
