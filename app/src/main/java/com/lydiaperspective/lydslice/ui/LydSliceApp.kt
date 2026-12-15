@@ -76,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lydiaperspective.lydslice.data.ModelPlacement
@@ -568,7 +567,7 @@ private fun PrintingReadinessBanner() {
                 }
             }
             Text(
-                "Android still asks for USB access when you connect the printer. These settings improve reliability but cannot guarantee every device manufacturer will keep a print alive.",
+                "Android still asks for USB access when you connect the printer. Also turn off system Power saving while printing and, on devices with app sleep controls, keep Lyd Slice out of Sleeping / Deep sleeping apps. These settings improve reliability but cannot guarantee every device manufacturer will keep a print alive.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
