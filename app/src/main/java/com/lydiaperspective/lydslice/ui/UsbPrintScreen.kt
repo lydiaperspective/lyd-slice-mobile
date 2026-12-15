@@ -85,12 +85,6 @@ fun UsbPrintScreen(
     var selectedGcodeFingerprint by remember { mutableStateOf<String?>(null) }
     val resumeGcodeFingerprint by UsbPrinterRuntime.resumeGcodeFingerprint.collectAsState()
     val recoveryState by UsbPrinterRuntime.recoveryState.collectAsState()
-    LaunchedEffect(selectedGcodeFingerprint, resumeGcodeFingerprint, acknowledgedCommands) {
-        if (selectedGcodeFingerprint != null &&
-            selectedGcodeFingerprint == resumeGcodeFingerprint && acknowledgedCommands > 0) {
-            resumeAfterCommands = acknowledgedCommands.toString()
-        }
-    }
     val loadToolpath: (File) -> Unit = { file ->
         scope.launch {
             toolpathLayers = withContext(Dispatchers.IO) { readToolpathLayers(file) }
@@ -126,6 +120,12 @@ fun UsbPrintScreen(
     var resumeAfterCommands by remember { mutableStateOf("") }
     val acknowledgedCommands by UsbPrinterRuntime.acknowledgedCommands.collectAsState()
     val totalCommands by UsbPrinterRuntime.totalCommands.collectAsState()
+    LaunchedEffect(selectedGcodeFingerprint, resumeGcodeFingerprint, acknowledgedCommands) {
+        if (selectedGcodeFingerprint != null &&
+            selectedGcodeFingerprint == resumeGcodeFingerprint && acknowledgedCommands > 0) {
+            resumeAfterCommands = acknowledgedCommands.toString()
+        }
+    }
     val resumeAvailable by UsbPrinterRuntime.resumeAvailable.collectAsState()
     var showStopConfirmation by remember { mutableStateOf(false) }
     var jogStep by remember { mutableStateOf(1.0) }
