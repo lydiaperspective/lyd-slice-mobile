@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.lydiaperspective.lydslice.data.PrinterProfile
 import com.lydiaperspective.lydslice.printer.UsbPrinterRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,7 +38,9 @@ import org.json.JSONObject
  * firmware-specific procedures in a later stage.
  */
 @Composable
-internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
+internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
+    val profileId = profile.id
+    val profileName = profile.name
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val connection = remember(context) { UsbPrinterRuntime.connection(context) }
@@ -188,14 +191,43 @@ internal fun PrinterCalibrationPanel(profileId: String, profileName: String) {
                 DiagnosticResult("Configuration (M503)", settings)
                 DiagnosticResult("Position (M114)", position)
                 DiagnosticResult("Temperature (M105)", temperature)
+                val endstopStates = Regex("""([a-zA-Z0-9_]+):\\s*(TRIGGERED|OPEN)""")
+                    .findAll(endstops)
+                    .associate { it.groupValues[1].lowercase() to it.groupValues[2].uppercase() }
+                val steps = Regex("""M92\\s+([^\\r\\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
+                val maxFeed = Regex("""M203\\s+([^\\r\\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
+                val acceleration = Regex("""M201\\s+([^\\r\\n]+)""").find(settings)?.groupValues?.get(1).orEmpty()
+                Text("Printable-area and motion review", style = MaterialTheme.typography.titleMedium)
+                DiagnosticResult(
+                    "Configured build envelope",
+                    "X ${profile.bedWidthMm} mm × Y ${profile.bedDepthMm} mm × Z ${profile.buildHeightMm} mm (${profile.buildPlateShape}). These are profile values; XY usable area and Z clearance still need physical verification."
+                )
+                DiagnosticResult(
+                    "Endstop states reported by firmware",
+                    if (endstopStates.isEmpty()) "Could not parse endstop states. Review the raw M119 response above."
+                    else endstopStates.entries.joinToString(" · ") { "${it.key}: ${it.value}" }
+                )
+                DiagnosticResult("Axis steps/mm (M92)", steps.ifBlank { "Not parsed from M503" })
+                DiagnosticResult("Maximum feed rates (M203)", maxFeed.ifBlank { "Not parsed from M503" })
+                DiagnosticResult("Acceleration limits (M201)", acceleration.ifBlank { "Not parsed from M503" })
+                val unknownEndstops = listOf("x_min", "y_min", "z_min").filterNot(endstopStates::containsKey)
                 Text(
-                    "These are firmware-reported readings, not verified physical travel limits or a calibrated nozzle-to-bed offset.",
+                    if (unknownEndstops.isEmpty())
+                        "All three minimum endstop inputs were reported. Their correct triggered/open behavior and homing direction have not yet been verified."
+                    else
+                        "Missing parsed endstop inputs: ${unknownEndstops.joinToString()}. Check firmware support and review the raw M119 response.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    "Firmware-reported settings are not proof of physical travel limits. The usable bed area must be confirmed independently, including clips/protectors and nozzle clearance. Do not treat an OPEN/TRIGGERED reading as correct until the corresponding switch is safely tested during the guided endstop stage.",
+
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
             Text(
-                "This stage never moves the printer. Homing, probing, travel-limit measurement and Z-offset calibration will only be added after the firmware-specific motion procedure is verified.",
+                "Stage 1 is read-only. It collects firmware data and compares it with the selected profile. Physical endstop activation, safe homing, printable-area measurement, gantry clearance, bed-levelling and Z-offset checks remain separate supervised stages; the app will not mark the printer ready based on firmware values alone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
