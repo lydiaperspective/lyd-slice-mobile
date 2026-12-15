@@ -253,6 +253,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
     suspend fun streamGcode(
         file: File,
         paused: StateFlow<Boolean>,
+        startAfterCommands: Int = 0,
         onProgress: (Int, Int) -> Unit
     ) = withContext(Dispatchers.IO) {
         require(file.isFile && file.length() > 0L) { "Select a non-empty G-code file." }
@@ -260,6 +261,9 @@ class UsbPrinterConnection(context: Context) : Closeable {
             lines.count { normalizeLine(it) != null }
         }
         require(total > 0) { "The selected file contains no G-code commands." }
+        require(startAfterCommands in 0 until total) {
+            "Resume command must be between 0 and ${total - 1}; select a lower command number."
+        }
         val layerMarker = Regex("^\\s*;\\s*(?:LAYER_CHANGE|LAYER\\s*:\\s*\\d+)", RegexOption.IGNORE_CASE)
         val totalLayers = BufferedReader(FileReader(file)).useLines { lines ->
             lines.count { layerMarker.containsMatchIn(it) }
@@ -267,7 +271,35 @@ class UsbPrinterConnection(context: Context) : Closeable {
         UsbPrinterRuntime.currentLayer.value = 0
         UsbPrinterRuntime.totalLayers.value = totalLayers
         var completed = 0
+        var commandIndex = 0
         var pauseDrained = false
+        var absoluteExtrusion = true
+        var lastAbsoluteE: Double? = null
+        // Reconstruct only the G-code modal modes and absolute E coordinate from the skipped prefix.
+        if (startAfterCommands > 0) {
+            BufferedReader(FileReader(file)).use { prefix ->
+                while (commandIndex < startAfterCommands) {
+                    val raw = prefix.readLine() ?: break
+                    val command = normalizeLine(raw) ?: continue
+                    commandIndex++
+                    when (command.substringBefore(' ').uppercase()) {
+                        "G90" -> sendCommand("G90")
+                        "G91" -> sendCommand("G91")
+                        "M82" -> { absoluteExtrusion = true; sendCommand("M82") }
+                        "M83" -> { absoluteExtrusion = false; sendCommand("M83") }
+                    }
+                    if (absoluteExtrusion && (command.startsWith("G0", true) ||
+                            command.startsWith("G1", true) || command.startsWith("G92", true))) {
+                        Regex("(?:^|\\\\s)E([-+]?[0-9]*\\\\.?[0-9]+)", RegexOption.IGNORE_CASE)
+                            .find(command)?.groupValues?.get(1)?.toDoubleOrNull()?.let { lastAbsoluteE = it }
+                    }
+                }
+            }
+            if (absoluteExtrusion && lastAbsoluteE != null) {
+                sendCommand("G92 E" + lastAbsoluteE.toString())
+            }
+        }
+        UsbPrinterRuntime.currentLayer.value = 0
         BufferedReader(FileReader(file)).use { reader ->
             while (true) {
                 val raw = reader.readLine() ?: break
@@ -276,6 +308,8 @@ class UsbPrinterConnection(context: Context) : Closeable {
                         (UsbPrinterRuntime.currentLayer.value + 1).coerceAtMost(totalLayers)
                 }
                 val command = normalizeLine(raw) ?: continue
+                commandIndex++
+                if (commandIndex <= startAfterCommands) continue
                 if (paused.value && !pauseDrained) {
                     sendCommand("M400")
                     pauseDrained = true
@@ -284,7 +318,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
                 pauseDrained = false
                 sendCommand(command)
                 completed++
-                onProgress(completed, total)
+                onProgress(commandIndex, total)
             }
         }
     }
