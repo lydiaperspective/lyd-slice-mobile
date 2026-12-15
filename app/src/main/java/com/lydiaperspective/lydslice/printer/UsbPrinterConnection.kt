@@ -290,7 +290,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
                     }
                     if (absoluteExtrusion && (command.startsWith("G0", true) ||
                             command.startsWith("G1", true) || command.startsWith("G92", true))) {
-                        Regex("(?:^|\\\\s)E([-+]?[0-9]*\\\\.?[0-9]+)", RegexOption.IGNORE_CASE)
+                        Regex("E([-+]?[0-9]*\\.?[0-9]+)", RegexOption.IGNORE_CASE)
                             .find(command)?.groupValues?.get(1)?.toDoubleOrNull()?.let { lastAbsoluteE = it }
                     }
                 }
