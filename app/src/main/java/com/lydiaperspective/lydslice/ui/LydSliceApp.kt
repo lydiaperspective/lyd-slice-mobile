@@ -876,6 +876,7 @@ private fun ModelTransformDialog(
     var rx by remember(model.id) { mutableStateOf(model.rotationXDegrees.toString()) }
     var ry by remember(model.id) { mutableStateOf(model.rotationYDegrees.toString()) }
     var rz by remember(model.id) { mutableStateOf(model.rotationZDegrees.toString()) }
+    var levelError by remember(model.id) { mutableStateOf<String?>(null) }
     val values = listOf(x, y, z, rx, ry, rz).map { it.toFloatOrNull() }
     val valid = values.all { it != null && it.isFinite() }
     fun adjust(current: String, delta: Float, update: (String) -> Unit) {
@@ -923,12 +924,20 @@ private fun ModelTransformDialog(
                 NudgeRow("Z lift (mm)", z, { z = it }, listOf(1f), " mm")
                 OutlinedButton(
                     onClick = {
-                        runCatching { StlPlateComposer.levelToBuildPlate(context, model) }
-                            .onSuccess(onApply)
+                        val result = runCatching { StlPlateComposer.levelToBuildPlate(context, model) }
+                        result.onSuccess {
+                            levelError = null
+                            onApply(it)
+                        }.onFailure {
+                            levelError = it.message ?: "Could not level this model."
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Level model and place on build plate")
+                }
+                levelError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Text("Rotation", style = MaterialTheme.typography.titleSmall)
                 NudgeRow("Rotate X (degrees)", rx, { rx = it }, listOf(15f, 90f), "°")
