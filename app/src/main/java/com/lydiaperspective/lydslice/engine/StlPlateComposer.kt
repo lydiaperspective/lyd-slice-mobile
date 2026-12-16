@@ -135,6 +135,8 @@ object StlPlateComposer {
         val cx = (mesh.bounds.minX + mesh.bounds.maxX) / 2.0
         val cy = (mesh.bounds.minY + mesh.bounds.maxY) / 2.0
         val cz = (mesh.bounds.minZ + mesh.bounds.maxZ) / 2.0
+        val rotatedMinZ = transformedBounds(mesh, placement.rotationXDegrees,
+            placement.rotationYDegrees, placement.rotationZDegrees).minZ
         var lowZ = Double.POSITIVE_INFINITY
         var highZ = Double.NEGATIVE_INFINITY
         for (i in mesh.vertices.indices step 3) {
@@ -143,8 +145,7 @@ object StlPlateComposer {
                 placement.rotationYDegrees, placement.rotationZDegrees)
             val x = placement.xMm + p[0]
             val y = placement.yMm + p[1]
-            val z = p[2] - transformedBounds(mesh, placement.rotationXDegrees,
-                placement.rotationYDegrees, placement.rotationZDegrees).minZ + placement.zMm
+            val z = p[2] - rotatedMinZ + placement.zMm
             require(x >= minX - 0.01 && x <= maxX + 0.01 && y >= minY - 0.01 && y <= maxY + 0.01) {
                 "Auto arrange produced an out-of-bounds placement for '${placement.displayName}'. The layout was not applied."
             }
