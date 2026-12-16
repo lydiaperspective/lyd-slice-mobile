@@ -112,7 +112,7 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
                     if (request.printer.endGcode.isBlank()) {
                         add("Printer end G-code is not configured. Review the exported file before printing.")
                     }
-                    add("R1+ firmware axis limits are 240 × 254 × 240 mm. Confirm the actual protected printable bed area and first-layer Z offset before printing near the limits.")
+                    add("Configured build volume: ${printer.bedWidthMm} × ${printer.bedDepthMm} × ${printer.buildHeightMm} mm. Confirm the usable printable area and first-layer Z offset before printing near the limits.")
                 }
                 Handler(Looper.getMainLooper()).post { onProgress(1f) }
                 SliceResult(
