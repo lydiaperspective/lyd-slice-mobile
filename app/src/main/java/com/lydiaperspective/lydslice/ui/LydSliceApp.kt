@@ -807,6 +807,7 @@ private fun ModelTransformDialog(
     onDismiss: () -> Unit,
     onApply: (ModelPlacement) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var x by remember(model.id) { mutableStateOf(model.xMm.toString()) }
     var y by remember(model.id) { mutableStateOf(model.yMm.toString()) }
     var z by remember(model.id) { mutableStateOf(model.zMm.toString()) }
@@ -860,7 +861,7 @@ private fun ModelTransformDialog(
                 NudgeRow("Z lift (mm)", z, { z = it }, listOf(1f), " mm")
                 OutlinedButton(
                     onClick = {
-                        runCatching { StlPlateComposer.levelToBuildPlate(androidx.compose.ui.platform.LocalContext.current, model) }
+                        runCatching { StlPlateComposer.levelToBuildPlate(context, model) }
                             .onSuccess(onApply)
                     },
                     modifier = Modifier.fillMaxWidth()
