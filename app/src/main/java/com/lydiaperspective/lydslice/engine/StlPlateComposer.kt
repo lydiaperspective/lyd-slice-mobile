@@ -22,6 +22,8 @@ import kotlin.math.sqrt
 object StlPlateComposer {
     private const val MAX_TRIANGLES = 500_000
     private const val SPACING_MM = 3.0
+    private const val EDGE_MARGIN_MM = 5.0
+    private const val BED_ROTATION_STEP_DEGREES = 5
 
     private data class Mesh(val vertices: FloatArray, val bounds: Bounds)
     private data class Bounds(val minX: Double, val minY: Double, val minZ: Double,
@@ -41,57 +43,80 @@ object StlPlateComposer {
         val bedW = printer.bedWidthMm.toDouble()
         val bedD = printer.bedDepthMm.toDouble()
         val packed = mutableListOf<ModelPlacement>()
-        var cursorX = SPACING_MM
-        var cursorY = SPACING_MM
+        var cursorX = EDGE_MARGIN_MM
+        var cursorY = EDGE_MARGIN_MM
         var rowDepth = 0.0
         val orientedModels = models.indices.map { index ->
-            index to chooseOrientation(meshes[index])
-        }.sortedByDescending { (_, orientation) ->
-            orientation.bounds.width * orientation.bounds.depth
+            val pose = chooseOrientation(meshes[index])
+            val bedPose = chooseBedRotation(meshes[index], pose, bedW, bedD, models[index].displayName)
+            Triple(index, pose, bedPose)
+        }.sortedByDescending { (_, _, bedPose) ->
+            bedPose.second.width * bedPose.second.depth
         }
-        for ((index, chosenPose) in orientedModels) {
-            val mesh = meshes[index]
-            val oriented = chosenPose.bounds
-            val orientations = listOf(
-                Triple(0f, oriented.width, oriented.depth),
-                Triple(90f, oriented.depth, oriented.width)
+
+        // A single model is placed at the exact centre of the usable bed.
+        if (orientedModels.size == 1) {
+            val (index, pose, bedPose) = orientedModels.single()
+            val bounds = bedPose.second
+            val centerX = bedW / 2.0
+            val centerY = bedD / 2.0
+            packed += models[index].copy(
+                xMm = (if (printer.originAtCenter) 0.0 else centerX).toFloat(),
+                yMm = (if (printer.originAtCenter) 0.0 else centerY).toFloat(),
+                zMm = 0f,
+                rotationXDegrees = pose.x,
+                rotationYDegrees = pose.y,
+                rotationZDegrees = bedPose.first,
+                sizeXmm = bounds.width.toFloat(),
+                sizeYmm = bounds.depth.toFloat(),
+                sizeZmm = bounds.height.toFloat()
             )
-            var orientation = orientations.firstOrNull { (_, width, depth) ->
-                cursorX + width + SPACING_MM <= bedW &&
-                    cursorY + depth + SPACING_MM <= bedD
-            }
-            if (orientation == null) {
-                cursorX = SPACING_MM
+            return packed
+        }
+
+        for ((index, pose, bedPose) in orientedModels) {
+            val bounds = bedPose.second
+            val width = bounds.width
+            val depth = bounds.depth
+            if (cursorX + width > bedW - EDGE_MARGIN_MM) {
+                cursorX = EDGE_MARGIN_MM
                 cursorY += rowDepth + SPACING_MM
                 rowDepth = 0.0
-                orientation = orientations.firstOrNull { (_, width, depth) ->
-                    cursorX + width + SPACING_MM <= bedW &&
-                        cursorY + depth + SPACING_MM <= bedD
-                }
             }
-            val selectedOrientation = orientation ?: error(
-                "${models[index].displayName} does not fit on the remaining build plate, even when rotated 90°. Remove a model or use a larger printer profile."
-            )
-            val (rotation, width, depth) = selectedOrientation
+            require(cursorX + width <= bedW - EDGE_MARGIN_MM &&
+                cursorY + depth <= bedD - EDGE_MARGIN_MM) {
+                "${models[index].displayName} does not fit on the configured build plate with a ${EDGE_MARGIN_MM.toInt()} mm edge margin. Try a different orientation, reduce the model size, or use a larger printer profile."
+            }
             val centerX = cursorX + width / 2.0
             val centerY = cursorY + depth / 2.0
-            val printerX = if (printer.originAtCenter) centerX - bedW / 2.0 else centerX
-            val printerY = if (printer.originAtCenter) centerY - bedD / 2.0 else centerY
             packed += models[index].copy(
-                xMm = printerX.toFloat(),
-                yMm = printerY.toFloat(),
+                xMm = (if (printer.originAtCenter) centerX - bedW / 2.0 else centerX).toFloat(),
+                yMm = (if (printer.originAtCenter) centerY - bedD / 2.0 else centerY).toFloat(),
                 zMm = 0f,
-                rotationXDegrees = chosenPose.x,
-                rotationYDegrees = chosenPose.y,
-                rotationZDegrees = rotation,
+                rotationXDegrees = pose.x,
+                rotationYDegrees = pose.y,
+                rotationZDegrees = bedPose.first,
                 sizeXmm = width.toFloat(),
                 sizeYmm = depth.toFloat(),
-                sizeZmm = oriented.height.toFloat()
+                sizeZmm = bounds.height.toFloat()
             )
             cursorX += width + SPACING_MM
             rowDepth = max(rowDepth, depth)
         }
-        return packed
+
+        // Shift the complete packed group into the centre of the usable bed.
+        val minX = packed.minOf { it.xMm - it.sizeXmm / 2f }
+        val maxX = packed.maxOf { it.xMm + it.sizeXmm / 2f }
+        val minY = packed.minOf { it.yMm - it.sizeYmm / 2f }
+        val maxY = packed.maxOf { it.yMm + it.sizeYmm / 2f }
+        val shiftX = (bedW - (maxX - minX)) / 2.0 - minX
+        val shiftY = (bedD - (maxY - minY)) / 2.0 - minY
+        return packed.map { model ->
+            model.copy(
+                xMm = (model.xMm + shiftX).let { if (printer.originAtCenter) (it - bedW / 2.0).toFloat() else it.toFloat() },
+                yMm = (model.yMm + shiftY).let { if (printer.originAtCenter) (it - bedD / 2.0).toFloat() else it.toFloat() }
+            )
+        }
     }
 
     fun compose(
@@ -179,6 +204,37 @@ object StlPlateComposer {
         return destination
     }
 
+    private fun chooseBedRotation(
+        mesh: Mesh,
+        pose: Orientation,
+        bedW: Double,
+        bedD: Double,
+        modelName: String
+    ): Pair<Float, Bounds> {
+        val candidates = (0..(90 / BED_ROTATION_STEP_DEGREES)).map { it * BED_ROTATION_STEP_DEGREES }
+            .map { degrees ->
+                val rotation = degrees.toFloat()
+                rotation to transformedBounds(mesh, pose.x, pose.y, rotation)
+            }
+            .filter { (_, bounds) ->
+                bounds.width <= bedW - EDGE_MARGIN_MM * 2.0 &&
+                    bounds.depth <= bedD - EDGE_MARGIN_MM * 2.0
+            }
+        return candidates.maxWithOrNull(
+            compareBy<Pair<Float, Bounds>> {
+                min((bedW - it.second.width) / 2.0, (bedD - it.second.depth) / 2.0)
+            }.thenBy { -kotlin.math.abs(it.first) }
+        ) ?: run {
+            val unrotated = transformedBounds(mesh, pose.x, pose.y)
+            error(
+                "$modelName is too large for the configured build plate, even after trying diagonal rotations. " +
+                    "Model footprint: ${"%.1f".format(unrotated.width)} × ${"%.1f".format(unrotated.depth)} mm; " +
+                    "usable bed with edge margins: ${"%.1f".format(bedW - EDGE_MARGIN_MM * 2)} × ${"%.1f".format(bedD - EDGE_MARGIN_MM * 2)} mm. " +
+                    "Reduce the model size or verify the printer's usable bed dimensions."
+            )
+        }
+    }
+
     /**
      * Tests six axis-aligned bed-facing orientations. It prefers the largest flat
      * contact face, then lower height and a smaller footprint. This is a geometric
@@ -216,7 +272,7 @@ object StlPlateComposer {
         ) ?: Orientation(0f, 0f, mesh.bounds, 0.0)
     }
 
-    private fun transformedBounds(mesh: Mesh, rx: Float, ry: Float): Bounds {
+    private fun transformedBounds(mesh: Mesh, rx: Float, ry: Float, rz: Float = 0f): Bounds {
         val cx = (mesh.bounds.minX + mesh.bounds.maxX) / 2.0
         val cy = (mesh.bounds.minY + mesh.bounds.maxY) / 2.0
         val cz = (mesh.bounds.minZ + mesh.bounds.maxZ) / 2.0
@@ -224,7 +280,7 @@ object StlPlateComposer {
         var maxX = Double.NEGATIVE_INFINITY; var maxY = maxX; var maxZ = maxX
         for (i in mesh.vertices.indices step 3) {
             val p = rotate(mesh.vertices[i].toDouble() - cx, mesh.vertices[i + 1].toDouble() - cy,
-                mesh.vertices[i + 2].toDouble() - cz, rx, ry, 0f)
+                mesh.vertices[i + 2].toDouble() - cz, rx, ry, rz)
             minX = min(minX, p[0]); maxX = max(maxX, p[0])
             minY = min(minY, p[1]); maxY = max(maxY, p[1])
             minZ = min(minZ, p[2]); maxZ = max(maxZ, p[2])
