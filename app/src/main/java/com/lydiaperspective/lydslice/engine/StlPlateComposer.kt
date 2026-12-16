@@ -39,85 +39,119 @@ object StlPlateComposer {
         require(printer.buildPlateShape.equals("Rectangular", true)) {
             "Automatic arrangement currently supports rectangular build plates only."
         }
-        val meshes = models.map { readMesh(openModel(context, it)) }
         val bedW = printer.bedWidthMm.toDouble()
         val bedD = printer.bedDepthMm.toDouble()
-        val packed = mutableListOf<ModelPlacement>()
+        require(bedW > EDGE_MARGIN_MM * 2 && bedD > EDGE_MARGIN_MM * 2) {
+            "The configured build plate is smaller than the required safety margins."
+        }
+        val meshes = models.map { readMesh(openModel(context, it)) }
+        // Pack exclusively in lower-left-origin physical bed coordinates. Convert to the
+        // printer's configured origin only once, after the complete layout is validated.
+        data class Packed(val index: Int, val pose: Orientation, val rotationZ: Float, val bounds: Bounds, var centerX: Double = 0.0, var centerY: Double = 0.0)
+        val oriented = models.indices.map { index ->
+            val pose = chooseOrientation(meshes[index])
+            val bedPose = chooseBedRotation(meshes[index], pose, bedW, bedD, models[index].displayName)
+            Packed(index, pose, bedPose.first, bedPose.second)
+        }.sortedByDescending { it.bounds.width * it.bounds.depth }
+
+        val usableW = bedW - EDGE_MARGIN_MM * 2.0
+        val usableD = bedD - EDGE_MARGIN_MM * 2.0
         var cursorX = EDGE_MARGIN_MM
         var cursorY = EDGE_MARGIN_MM
         var rowDepth = 0.0
-        val orientedModels = models.indices.map { index ->
-            val pose = chooseOrientation(meshes[index])
-            val bedPose = chooseBedRotation(meshes[index], pose, bedW, bedD, models[index].displayName)
-            Triple(index, pose, bedPose)
-        }.sortedByDescending { (_, _, bedPose) ->
-            bedPose.second.width * bedPose.second.depth
-        }
+        var minPackedX = Double.POSITIVE_INFINITY
+        var minPackedY = Double.POSITIVE_INFINITY
+        var maxPackedX = Double.NEGATIVE_INFINITY
+        var maxPackedY = Double.NEGATIVE_INFINITY
 
-        // A single model is placed at the exact centre of the usable bed.
-        if (orientedModels.size == 1) {
-            val (index, pose, bedPose) = orientedModels.single()
-            val bounds = bedPose.second
-            val centerX = bedW / 2.0
-            val centerY = bedD / 2.0
-            packed += models[index].copy(
-                xMm = (if (printer.originAtCenter) 0.0 else centerX).toFloat(),
-                yMm = (if (printer.originAtCenter) 0.0 else centerY).toFloat(),
-                zMm = 0f,
-                rotationXDegrees = pose.x,
-                rotationYDegrees = pose.y,
-                rotationZDegrees = bedPose.first,
-                sizeXmm = bounds.width.toFloat(),
-                sizeYmm = bounds.depth.toFloat(),
-                sizeZmm = bounds.height.toFloat()
-            )
-            return packed
-        }
-
-        for ((index, pose, bedPose) in orientedModels) {
-            val bounds = bedPose.second
-            val width = bounds.width
-            val depth = bounds.depth
-            if (cursorX + width > bedW - EDGE_MARGIN_MM) {
+        for (item in oriented) {
+            val w = item.bounds.width
+            val d = item.bounds.depth
+            require(w <= usableW + 1e-6 && d <= usableD + 1e-6) {
+                "${models[item.index].displayName} does not fit inside the safe build area (${"%.1f".format(w)} × ${"%.1f".format(d)} mm; available ${"%.1f".format(usableW)} × ${"%.1f".format(usableD)} mm)."
+            }
+            if (cursorX + w > bedW - EDGE_MARGIN_MM + 1e-6) {
                 cursorX = EDGE_MARGIN_MM
                 cursorY += rowDepth + SPACING_MM
                 rowDepth = 0.0
             }
-            require(cursorX + width <= bedW - EDGE_MARGIN_MM &&
-                cursorY + depth <= bedD - EDGE_MARGIN_MM) {
-                "${models[index].displayName} does not fit on the configured build plate with a ${EDGE_MARGIN_MM.toInt()} mm edge margin. Try a different orientation, reduce the model size, or use a larger printer profile."
+            require(cursorY + d <= bedD - EDGE_MARGIN_MM + 1e-6) {
+                "The models do not all fit on the configured build plate with a ${EDGE_MARGIN_MM.toInt()} mm safety margin. Remove a model, reduce its size, or use a larger printer profile."
             }
-            val centerX = cursorX + width / 2.0
-            val centerY = cursorY + depth / 2.0
-            packed += models[index].copy(
-                xMm = (if (printer.originAtCenter) centerX - bedW / 2.0 else centerX).toFloat(),
-                yMm = (if (printer.originAtCenter) centerY - bedD / 2.0 else centerY).toFloat(),
-                zMm = 0f,
-                rotationXDegrees = pose.x,
-                rotationYDegrees = pose.y,
-                rotationZDegrees = bedPose.first,
-                sizeXmm = width.toFloat(),
-                sizeYmm = depth.toFloat(),
-                sizeZmm = bounds.height.toFloat()
-            )
-            cursorX += width + SPACING_MM
-            rowDepth = max(rowDepth, depth)
+            item.centerX = cursorX + w / 2.0
+            item.centerY = cursorY + d / 2.0
+            minPackedX = min(minPackedX, cursorX)
+            minPackedY = min(minPackedY, cursorY)
+            maxPackedX = max(maxPackedX, cursorX + w)
+            maxPackedY = max(maxPackedY, cursorY + d)
+            cursorX += w + SPACING_MM
+            rowDepth = max(rowDepth, d)
         }
 
-        // Shift the complete packed group into the centre of the usable bed.
-        val originOffsetX = if (printer.originAtCenter) bedW / 2.0 else 0.0
-        val originOffsetY = if (printer.originAtCenter) bedD / 2.0 else 0.0
-        val minX = packed.minOf { it.xMm + originOffsetX.toFloat() - it.sizeXmm / 2f }
-        val maxX = packed.maxOf { it.xMm + originOffsetX.toFloat() + it.sizeXmm / 2f }
-        val minY = packed.minOf { it.yMm + originOffsetY.toFloat() - it.sizeYmm / 2f }
-        val maxY = packed.maxOf { it.yMm + originOffsetY.toFloat() + it.sizeYmm / 2f }
-        val shiftX = (bedW - (maxX - minX)) / 2.0 - minX
-        val shiftY = (bedD - (maxY - minY)) / 2.0 - minY
-        return packed.map { model ->
-            model.copy(
-                xMm = (model.xMm + shiftX).toFloat(),
-                yMm = (model.yMm + shiftY).toFloat()
+        // Centre the packed group within the safe area, not the nominal bed edge.
+        val safeCenterX = bedW / 2.0
+        val safeCenterY = bedD / 2.0
+        val shiftX = safeCenterX - (minPackedX + maxPackedX) / 2.0
+        val shiftY = safeCenterY - (minPackedY + maxPackedY) / 2.0
+        val originX = if (printer.originAtCenter) bedW / 2.0 else 0.0
+        val originY = if (printer.originAtCenter) bedD / 2.0 else 0.0
+
+        val result = oriented.map { item ->
+            val centerX = item.centerX + shiftX
+            val centerY = item.centerY + shiftY
+            val model = models[item.index].copy(
+                xMm = (centerX - originX).toFloat(),
+                yMm = (centerY - originY).toFloat(),
+                zMm = 0f,
+                rotationXDegrees = item.pose.x,
+                rotationYDegrees = item.pose.y,
+                rotationZDegrees = item.rotationZ,
+                sizeXmm = item.bounds.width.toFloat(),
+                sizeYmm = item.bounds.depth.toFloat(),
+                sizeZmm = item.bounds.height.toFloat()
             )
+            // Validate the actual transformed mesh vertices using the same transform as
+            // plate composition; bounding-box estimates alone must never place it off-bed.
+            validatePlacement(meshes[item.index], model, printer)
+            model
+        }
+        return result
+    }
+
+    /** Re-orient a model onto its broadest detected flat face and put its lowest point on Z=0. */
+    fun levelToBuildPlate(context: Context, model: ModelPlacement): ModelPlacement {
+        val mesh = readMesh(openModel(context, model))
+        val pose = chooseOrientation(mesh)
+        return model.copy(rotationXDegrees = pose.x, rotationYDegrees = pose.y, zMm = 0f,
+            sizeXmm = pose.bounds.width.toFloat(), sizeYmm = pose.bounds.depth.toFloat(),
+            sizeZmm = pose.bounds.height.toFloat())
+    }
+
+    private fun validatePlacement(mesh: Mesh, placement: ModelPlacement, printer: PrinterProfile) {
+        val minX = if (printer.originAtCenter) -printer.bedWidthMm / 2.0 else 0.0
+        val minY = if (printer.originAtCenter) -printer.bedDepthMm / 2.0 else 0.0
+        val maxX = minX + printer.bedWidthMm
+        val maxY = minY + printer.bedDepthMm
+        val cx = (mesh.bounds.minX + mesh.bounds.maxX) / 2.0
+        val cy = (mesh.bounds.minY + mesh.bounds.maxY) / 2.0
+        val cz = (mesh.bounds.minZ + mesh.bounds.maxZ) / 2.0
+        var lowZ = Double.POSITIVE_INFINITY
+        var highZ = Double.NEGATIVE_INFINITY
+        for (i in mesh.vertices.indices step 3) {
+            val p = rotate(mesh.vertices[i].toDouble() - cx, mesh.vertices[i + 1].toDouble() - cy,
+                mesh.vertices[i + 2].toDouble() - cz, placement.rotationXDegrees,
+                placement.rotationYDegrees, placement.rotationZDegrees)
+            val x = placement.xMm + p[0]
+            val y = placement.yMm + p[1]
+            val z = p[2] - transformedBounds(mesh, placement.rotationXDegrees,
+                placement.rotationYDegrees, placement.rotationZDegrees).minZ + placement.zMm
+            require(x >= minX - 0.01 && x <= maxX + 0.01 && y >= minY - 0.01 && y <= maxY + 0.01) {
+                "Auto arrange produced an out-of-bounds placement for '${placement.displayName}'. The layout was not applied."
+            }
+            lowZ = min(lowZ, z); highZ = max(highZ, z)
+        }
+        require(lowZ >= -0.01 && highZ <= printer.buildHeightMm + 0.01) {
+            "Auto arrange placed '${placement.displayName}' outside the build height. The layout was not applied."
         }
     }
 
