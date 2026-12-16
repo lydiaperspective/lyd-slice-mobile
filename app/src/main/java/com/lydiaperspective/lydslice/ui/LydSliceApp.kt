@@ -858,6 +858,15 @@ private fun ModelTransformDialog(
                 NudgeRow("X position (mm)", x, { x = it }, listOf(1f, 10f), " mm")
                 NudgeRow("Y position (mm)", y, { y = it }, listOf(1f, 10f), " mm")
                 NudgeRow("Z lift (mm)", z, { z = it }, listOf(1f), " mm")
+                OutlinedButton(
+                    onClick = {
+                        runCatching { StlPlateComposer.levelToBuildPlate(androidx.compose.ui.platform.LocalContext.current, model) }
+                            .onSuccess(onApply)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Level model and place on build plate")
+                }
                 Text("Rotation", style = MaterialTheme.typography.titleSmall)
                 NudgeRow("Rotate X (degrees)", rx, { rx = it }, listOf(15f, 90f), "°")
                 NudgeRow("Rotate Y (degrees)", ry, { ry = it }, listOf(15f, 90f), "°")
