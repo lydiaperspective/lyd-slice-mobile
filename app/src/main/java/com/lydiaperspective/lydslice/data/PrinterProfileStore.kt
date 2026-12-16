@@ -13,10 +13,13 @@ object PrinterProfileStore {
         PrinterProfile(
             id = "robo3d-r1-plus",
             name = "Robo 3D R1 Plus",
-            // Robo R1+ OctoPrint/firmware axis mapping: X=9 in, Y=10 in, Z=8 in.
-            // Actual usable area may be slightly smaller; retain a safety margin when arranging.
+            // Robo R1+ OctoPrint axis mapping: X=9 in, Y=10 in, Z=8 in.
+            // The physical Y bed is nominally 254 mm, but reserve the rear 14 mm:
+            // Marlin's R1+ reference uses a 240 mm build dimension on its shorter axis,
+            // and this printer has already shown rear-edge overtravel with the full bed depth.
+            // Keep Y=0 at the front; the usable Y range is 0..240 mm.
             bedWidthMm = 228.6f,
-            bedDepthMm = 254f,
+            bedDepthMm = 240f,
             buildHeightMm = 203.2f,
             buildPlateShape = "Rectangular",
             heatedBed = true,
