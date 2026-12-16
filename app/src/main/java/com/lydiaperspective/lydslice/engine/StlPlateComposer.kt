@@ -105,10 +105,12 @@ object StlPlateComposer {
         }
 
         // Shift the complete packed group into the centre of the usable bed.
-        val minX = packed.minOf { it.xMm - it.sizeXmm / 2f }
-        val maxX = packed.maxOf { it.xMm + it.sizeXmm / 2f }
-        val minY = packed.minOf { it.yMm - it.sizeYmm / 2f }
-        val maxY = packed.maxOf { it.yMm + it.sizeYmm / 2f }
+        val originOffsetX = if (printer.originAtCenter) bedW / 2.0 else 0.0
+        val originOffsetY = if (printer.originAtCenter) bedD / 2.0 else 0.0
+        val minX = packed.minOf { it.xMm + originOffsetX.toFloat() - it.sizeXmm / 2f }
+        val maxX = packed.maxOf { it.xMm + originOffsetX.toFloat() + it.sizeXmm / 2f }
+        val minY = packed.minOf { it.yMm + originOffsetY.toFloat() - it.sizeYmm / 2f }
+        val maxY = packed.maxOf { it.yMm + originOffsetY.toFloat() + it.sizeYmm / 2f }
         val shiftX = (bedW - (maxX - minX)) / 2.0 - minX
         val shiftY = (bedD - (maxY - minY)) / 2.0 - minY
         return packed.map { model ->
