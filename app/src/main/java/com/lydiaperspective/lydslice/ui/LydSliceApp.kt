@@ -622,6 +622,8 @@ private fun WorkspaceScreen(
     var previewProgress by remember(gcodePreviewFile) { mutableStateOf(1f) }
     var editingModel by remember { mutableStateOf<ModelPlacement?>(null) }
     var pendingRemoval by remember { mutableStateOf<ModelPlacement?>(null) }
+    var selectedModelId by remember(models.firstOrNull()?.id) { mutableStateOf(models.firstOrNull()?.id) }
+    var movementPlane by remember { mutableStateOf("XY") }
     if (pendingRemoval != null) {
         AlertDialog(
             onDismissRequest = { pendingRemoval = null },
@@ -664,8 +666,8 @@ private fun WorkspaceScreen(
                     transform = ModelTransform(
                         // The 3D viewer always uses a bed-centred scene. Convert lower-left
                         // printer coordinates into that scene; centre-origin profiles need no offset.
-                        positionX = model.xMm.toDouble() - if (printer.originAtCenter) 0.0 else printer.bedWidthMm / 2.0,
-                        positionY = model.yMm.toDouble() - if (printer.originAtCenter) 0.0 else printer.bedDepthMm / 2.0,
+                        positionX = model.xMm.toDouble() + if (printer.originAtCenter) printer.bedWidthMm / 2.0 else 0.0,
+                        positionY = model.yMm.toDouble() + if (printer.originAtCenter) printer.bedDepthMm / 2.0 else 0.0,
                         positionZ = model.zMm.toDouble(),
                         rotationXDegrees = model.rotationXDegrees.toDouble(),
                         rotationYDegrees = model.rotationYDegrees.toDouble(),
@@ -673,7 +675,6 @@ private fun WorkspaceScreen(
                     )
                 )
             }
-            var selectedModelId by remember { mutableStateOf<String?>(models.firstOrNull()?.id) }
             if (viewerObjects.isNotEmpty()) {
                 ModelViewer(
                     modelFile = null,
@@ -699,8 +700,8 @@ private fun WorkspaceScreen(
                         models.firstOrNull { it.id == change.objectId }?.let { model ->
                             onModelChange(model.copy(
                                 // Convert the bed-centred viewer coordinates back to the printer origin.
-                                xMm = (change.transform.positionX + if (printer.originAtCenter) 0.0 else printer.bedWidthMm / 2.0).toFloat(),
-                                yMm = (change.transform.positionY + if (printer.originAtCenter) 0.0 else printer.bedDepthMm / 2.0).toFloat(),
+                                xMm = (change.transform.positionX - if (printer.originAtCenter) printer.bedWidthMm / 2.0 else 0.0).toFloat(),
+                                yMm = (change.transform.positionY - if (printer.originAtCenter) printer.bedDepthMm / 2.0 else 0.0).toFloat(),
                                 zMm = change.transform.positionZ.toFloat(),
                                 rotationXDegrees = change.transform.rotationXDegrees.toFloat(),
                                 rotationYDegrees = change.transform.rotationYDegrees.toFloat(),
@@ -727,6 +728,67 @@ private fun WorkspaceScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        val selectedPlacement = models.firstOrNull { it.id == selectedModelId }
+        if (selectedPlacement != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Move selected model · 1 mm", style = MaterialTheme.typography.titleSmall)
+                    Text("Axis movement", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("X−", "X+", "Y−", "Y+", "Z−", "Z+").forEach { direction ->
+                            OutlinedButton(
+                                onClick = {
+                                    val delta = if (direction.endsWith("−")) -1f else 1f
+                                    val changed = when (direction.first()) {
+                                        'X' -> selectedPlacement.copy(xMm = selectedPlacement.xMm + delta)
+                                        'Y' -> selectedPlacement.copy(yMm = selectedPlacement.yMm + delta)
+                                        else -> selectedPlacement.copy(zMm = (selectedPlacement.zMm + delta).coerceAtLeast(0f))
+                                    }
+                                    onModelChange(changed)
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
+                            ) { Text(direction) }
+                        }
+                    }
+                    Text("Plane movement", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("XY", "XZ", "YZ").forEach { plane ->
+                            if (movementPlane == plane) {
+                                Button(onClick = { movementPlane = plane }, modifier = Modifier.weight(1f)) { Text(plane) }
+                            } else {
+                                OutlinedButton(onClick = { movementPlane = plane }, modifier = Modifier.weight(1f)) { Text(plane) }
+                            }
+                        }
+                    }
+                    val planeAxes = when (movementPlane) {
+                        "XZ" -> 'X' to 'Z'
+                        "YZ" -> 'Y' to 'Z'
+                        else -> 'X' to 'Y'
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(-1f to "−U", 1f to "+U", -1f to "−V", 1f to "+V").forEachIndexed { index, pair ->
+                            OutlinedButton(
+                                onClick = {
+                                    val axis = if (index < 2) planeAxes.first else planeAxes.second
+                                    val delta = pair.first
+                                    val changed = when (axis) {
+                                        'X' -> selectedPlacement.copy(xMm = selectedPlacement.xMm + delta)
+                                        'Y' -> selectedPlacement.copy(yMm = selectedPlacement.yMm + delta)
+                                        else -> selectedPlacement.copy(zMm = (selectedPlacement.zMm + delta).coerceAtLeast(0f))
+                                    }
+                                    onModelChange(changed)
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
+                            ) { Text(pair.second) }
+                        }
+                    }
+                    Text("Selected: ${selectedPlacement.displayName}. Moves are checked against the build volume when the plate is composed or sliced.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
         if (gcodePreviewFile != null) {
             Text("Toolpath preview · ${(previewProgress * 100).roundToInt()}%",
