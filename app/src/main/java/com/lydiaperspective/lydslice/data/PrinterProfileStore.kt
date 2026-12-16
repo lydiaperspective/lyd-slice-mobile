@@ -13,11 +13,11 @@ object PrinterProfileStore {
         PrinterProfile(
             id = "robo3d-r1-plus",
             name = "Robo 3D R1 Plus",
-            // ctkjose/R1PLUSFIRMWARE config.h sets axis travel to 240 × 254 × 240 mm.
-            // XY values are a provisional slicer envelope until the protector footprint is measured.
-            bedWidthMm = 240f,
-            bedDepthMm = 254f,
-            buildHeightMm = 240f,
+            // Manufacturer-advertised R1+ build volume: 10 × 9 × 8 inches.
+            // Stored as X × Y × Z in millimetres; actual usable area may be slightly smaller.
+            bedWidthMm = 254f,
+            bedDepthMm = 228.6f,
+            buildHeightMm = 203.2f,
             buildPlateShape = "Rectangular",
             heatedBed = true,
             nozzleDiametersMm = listOf(0.4f),
