@@ -347,6 +347,7 @@ fun ModelViewer(
     transform: ModelTransform,
     bedWidth: Double,
     bedDepth: Double,
+    bedHeight: Double = 200.0,
     mode: ViewerMode,
     darkTheme: Boolean,
     toolpathMinimumLayer: Int = 0,
@@ -579,10 +580,10 @@ fun ModelViewer(
         }
     }
 
-    LaunchedEffect(viewerReady, bedWidth, bedDepth) {
+    LaunchedEffect(viewerReady, bedWidth, bedDepth, bedHeight) {
         if (viewerReady) {
             webView?.evaluateJavascript(
-                "window.FeresaSlicerViewer.setBed($bedWidth,$bedDepth)",
+                "window.FeresaSlicerViewer.setBed($bedWidth,$bedDepth,$bedHeight)",
                 null,
             )
         }
