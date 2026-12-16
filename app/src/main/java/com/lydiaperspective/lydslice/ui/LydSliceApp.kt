@@ -767,25 +767,58 @@ private fun ModelTransformDialog(
     var rz by remember(model.id) { mutableStateOf(model.rotationZDegrees.toString()) }
     val values = listOf(x, y, z, rx, ry, rz).map { it.toFloatOrNull() }
     val valid = values.all { it != null && it.isFinite() }
+    fun adjust(current: String, delta: Float, update: (String) -> Unit) {
+        val value = current.toFloatOrNull() ?: 0f
+        update("%.2f".format(java.util.Locale.US, value + delta).trimEnd('0').trimEnd('.'))
+    }
+    @Composable
+    fun NudgeRow(label: String, value: String, onValue: (String) -> Unit, steps: List<Float>, suffix: String) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            OutlinedTextField(
+                value = value, onValueChange = onValue,
+                label = { Text(label) }, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                steps.forEach { step ->
+                    OutlinedButton(
+                        onClick = { adjust(value, -step, onValue) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) { Text("-$step$suffix") }
+                    OutlinedButton(
+                        onClick = { adjust(value, step, onValue) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) { Text("+$step$suffix") }
+                }
+            }
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move and rotate model") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(model.displayName, style = MaterialTheme.typography.labelMedium)
-                Text("Position uses the model centre in printer coordinates. Z is measured up from the bed.",
+                Text(
+                    "Adjust the model centre in printer coordinates. Use the quick buttons for small moves or enter exact values.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(x, { x = it }, label = { Text("X position (mm)") }, singleLine = true)
-                OutlinedTextField(y, { y = it }, label = { Text("Y position (mm)") }, singleLine = true)
-                OutlinedTextField(z, { z = it }, label = { Text("Z lift (mm)") }, singleLine = true)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                NudgeRow("X position (mm)", x, { x = it }, listOf(1f, 10f), " mm")
+                NudgeRow("Y position (mm)", y, { y = it }, listOf(1f, 10f), " mm")
+                NudgeRow("Z lift (mm)", z, { z = it }, listOf(1f), " mm")
                 Text("Rotation", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(rx, { rx = it }, label = { Text("Rotate X (degrees)") }, singleLine = true)
-                OutlinedTextField(ry, { ry = it }, label = { Text("Rotate Y (degrees)") }, singleLine = true)
-                OutlinedTextField(rz, { rz = it }, label = { Text("Rotate Z (degrees)") }, singleLine = true)
-                Text("Build volume: ${printer.bedWidthMm} × ${printer.bedDepthMm} × ${printer.buildHeightMm} mm. Placement is checked when the plate is composed or sliced.",
+                NudgeRow("Rotate X (degrees)", rx, { rx = it }, listOf(15f, 90f), "°")
+                NudgeRow("Rotate Y (degrees)", ry, { ry = it }, listOf(15f, 90f), "°")
+                NudgeRow("Rotate Z (degrees)", rz, { rz = it }, listOf(15f, 90f), "°")
+                Text(
+                    "Build volume: ${printer.bedWidthMm} × ${printer.bedDepthMm} × ${printer.buildHeightMm} mm. Placement is validated when the plate is composed or sliced.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
