@@ -113,8 +113,8 @@ object StlPlateComposer {
         val shiftY = (bedD - (maxY - minY)) / 2.0 - minY
         return packed.map { model ->
             model.copy(
-                xMm = (model.xMm + shiftX).let { if (printer.originAtCenter) (it - bedW / 2.0).toFloat() else it.toFloat() },
-                yMm = (model.yMm + shiftY).let { if (printer.originAtCenter) (it - bedD / 2.0).toFloat() else it.toFloat() }
+                xMm = (model.xMm + shiftX).toFloat(),
+                yMm = (model.yMm + shiftY).toFloat()
             )
         }
     }
