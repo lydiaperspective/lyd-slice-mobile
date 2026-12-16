@@ -662,8 +662,10 @@ private fun WorkspaceScreen(
                     objectId = model.id,
                     file = file,
                     transform = ModelTransform(
-                        positionX = model.xMm.toDouble() + if (printer.originAtCenter) printer.bedWidthMm / 2.0 else 0.0,
-                        positionY = model.yMm.toDouble() + if (printer.originAtCenter) printer.bedDepthMm / 2.0 else 0.0,
+                        // The 3D viewer always uses a bed-centred scene. Convert lower-left
+                        // printer coordinates into that scene; centre-origin profiles need no offset.
+                        positionX = model.xMm.toDouble() - if (printer.originAtCenter) 0.0 else printer.bedWidthMm / 2.0,
+                        positionY = model.yMm.toDouble() - if (printer.originAtCenter) 0.0 else printer.bedDepthMm / 2.0,
                         positionZ = model.zMm.toDouble(),
                         rotationXDegrees = model.rotationXDegrees.toDouble(),
                         rotationYDegrees = model.rotationYDegrees.toDouble(),
@@ -696,8 +698,9 @@ private fun WorkspaceScreen(
                     onObjectTransformChanged = { change ->
                         models.firstOrNull { it.id == change.objectId }?.let { model ->
                             onModelChange(model.copy(
-                                xMm = (change.transform.positionX - if (printer.originAtCenter) printer.bedWidthMm / 2.0 else 0.0).toFloat(),
-                                yMm = (change.transform.positionY - if (printer.originAtCenter) printer.bedDepthMm / 2.0 else 0.0).toFloat(),
+                                // Convert the bed-centred viewer coordinates back to the printer origin.
+                                xMm = (change.transform.positionX + if (printer.originAtCenter) 0.0 else printer.bedWidthMm / 2.0).toFloat(),
+                                yMm = (change.transform.positionY + if (printer.originAtCenter) 0.0 else printer.bedDepthMm / 2.0).toFloat(),
                                 zMm = change.transform.positionZ.toFloat(),
                                 rotationXDegrees = change.transform.rotationXDegrees.toFloat(),
                                 rotationYDegrees = change.transform.rotationYDegrees.toFloat(),
