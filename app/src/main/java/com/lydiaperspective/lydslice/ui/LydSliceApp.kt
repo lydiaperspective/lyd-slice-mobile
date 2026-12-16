@@ -653,9 +653,27 @@ private fun WorkspaceScreen(
             Modifier.fillMaxWidth().weight(1f),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            if (modelPreviewFile != null && modelPreviewFile.isFile) {
+            val viewerObjects = models.mapNotNull { model ->
+                val path = Uri.parse(model.uri).path ?: model.uri
+                val file = File(path)
+                if (!file.isFile) return@mapNotNull null
+                ViewerModelObject(
+                    objectId = model.id,
+                    file = file,
+                    transform = ModelTransform(
+                        positionX = model.xMm.toDouble(),
+                        positionY = model.yMm.toDouble(),
+                        positionZ = model.zMm.toDouble(),
+                        rotationXDegrees = model.rotationXDegrees.toDouble(),
+                        rotationYDegrees = model.rotationYDegrees.toDouble(),
+                        rotationDegrees = model.rotationZDegrees.toDouble()
+                    )
+                )
+            }
+            var selectedModelId by remember { mutableStateOf<String?>(models.firstOrNull()?.id) }
+            if (viewerObjects.isNotEmpty()) {
                 ModelViewer(
-                    modelFile = modelPreviewFile,
+                    modelFile = null,
                     gcodeFile = gcodePreviewFile,
                     transform = ModelTransform(
                         positionX = printer.bedWidthMm / 2.0,
@@ -663,17 +681,30 @@ private fun WorkspaceScreen(
                     ),
                     bedWidth = printer.bedWidthMm.toDouble(),
                     bedDepth = printer.bedDepthMm.toDouble(),
-                    // Keep the STL visible while G-code is loading. The viewer switches to toolpath mode only after parsing succeeds.
                     mode = ViewerMode.MODEL,
                     toolpathProgress = previewProgress,
                     darkTheme = true,
                     onSceneState = {},
                     onError = onPreviewError,
                     viewerHeight = null,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    modelObjects = viewerObjects,
+                    selectedObjectId = selectedModelId,
+                    onObjectSelected = { selectedModelId = it.objectId },
+                    onObjectTransformChanged = { change ->
+                        models.firstOrNull { it.id == change.objectId }?.let { model ->
+                            onModelChange(model.copy(
+                                xMm = change.transform.positionX.toFloat(),
+                                yMm = change.transform.positionY.toFloat(),
+                                zMm = change.transform.positionZ.toFloat(),
+                                rotationXDegrees = change.transform.rotationXDegrees.toFloat(),
+                                rotationYDegrees = change.transform.rotationYDegrees.toFloat(),
+                                rotationZDegrees = change.transform.rotationDegrees.toFloat()
+                            ))
+                        }
+                    }
                 )
-            } else {
-                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+            } else {                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.ViewInAr, contentDescription = null, modifier = Modifier.size(52.dp))
                         Spacer(Modifier.height(12.dp))
@@ -683,6 +714,13 @@ private fun WorkspaceScreen(
                     }
                 }
             }
+        }
+        if (models.isNotEmpty()) {
+            Text(
+                "Drag a model to move it · drag the empty plate to orbit · pinch to zoom",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (gcodePreviewFile != null) {
             Text("Toolpath preview · ${(previewProgress * 100).roundToInt()}%",
