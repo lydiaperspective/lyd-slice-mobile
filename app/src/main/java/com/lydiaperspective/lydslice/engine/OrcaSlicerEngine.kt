@@ -224,6 +224,9 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
             require(definitions.containsKey(key)) { "The bundled Orca engine does not support required setting '$key'." }
             values[key] = value
         }
+        fun setIfSupported(key: String, value: String) {
+            if (definitions.containsKey(key)) values[key] = value
+        }
         val width = printer.bedWidthMm.toDouble()
         val depth = printer.bedDepthMm.toDouble()
         val x0 = if (printer.originAtCenter) -width / 2.0 else 0.0
@@ -238,6 +241,9 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
         set("use_relative_e_distances", "1")
         set("nozzle_diameter", decimal(printer.activeNozzleDiameterMm.toDouble()))
         set("filament_diameter", decimal(printer.filamentDiameterMm.toDouble()))
+        // Pass the selected material into Orca as well as its temperature and cooling
+        // settings, so filament-specific engine rules participate in the G-code estimate.
+        setIfSupported("filament_type", settings.material)
         set("nozzle_temperature", settings.nozzleTemperatureC.toString())
         set("nozzle_temperature_initial_layer", settings.nozzleTemperatureC.toString())
         set("layer_height", decimal(settings.layerHeightMm.toDouble()))
@@ -249,6 +255,18 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
         set("outer_wall_speed", settings.printSpeedMmPerSecond.toString())
         set("inner_wall_speed", settings.printSpeedMmPerSecond.toString())
         set("sparse_infill_speed", settings.printSpeedMmPerSecond.toString())
+        // PrintSettings exposes one overall print speed. Apply it to the remaining
+        // extrusion feature classes too, rather than leaving Orca's unrelated preset
+        // defaults to silently dominate the estimated duration.
+        listOf(
+            "internal_solid_infill_speed",
+            "top_surface_speed",
+            "gap_infill_speed",
+            "bridge_speed",
+            "overhang_speed",
+            "support_speed",
+            "support_interface_speed"
+        ).forEach { key -> setIfSupported(key, settings.printSpeedMmPerSecond.toString()) }
         set("initial_layer_speed", settings.initialLayerSpeedMmPerSecond.toString())
         set("initial_layer_infill_speed", settings.initialLayerInfillSpeedMmPerSecond.toString())
         // Some pinned Orca Mobile engine builds do not expose this option.
