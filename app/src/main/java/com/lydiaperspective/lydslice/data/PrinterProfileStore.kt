@@ -13,10 +13,10 @@ object PrinterProfileStore {
         PrinterProfile(
             id = "robo3d-r1-plus",
             name = "Robo 3D R1 Plus",
-            // Manufacturer-advertised R1+ build volume: 10 × 9 × 8 inches.
-            // Stored as X × Y × Z in millimetres; actual usable area may be slightly smaller.
-            bedWidthMm = 254f,
-            bedDepthMm = 228.6f,
+            // Robo R1+ OctoPrint/firmware axis mapping: X=9 in, Y=10 in, Z=8 in.
+            // Actual usable area may be slightly smaller; retain a safety margin when arranging.
+            bedWidthMm = 228.6f,
+            bedDepthMm = 254f,
             buildHeightMm = 203.2f,
             buildPlateShape = "Rectangular",
             heatedBed = true,
