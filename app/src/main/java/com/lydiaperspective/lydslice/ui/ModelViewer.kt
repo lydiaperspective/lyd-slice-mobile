@@ -94,6 +94,31 @@ data class ViewerObjectSelection(
     val source: String,
 )
 
+data class ViewerObjectTransformChange(
+    val objectId: String,
+    val transform: ModelTransform,
+)
+
+internal fun parseViewerObjectTransformChange(payload: String): ViewerObjectTransformChange {
+    val json = JSONObject(payload)
+    val value = json.getJSONObject("transform")
+    return ViewerObjectTransformChange(
+        objectId = json.getString("objectId"),
+        transform = ModelTransform(
+            positionX = value.getDouble("positionX"),
+            positionY = value.getDouble("positionY"),
+            positionZ = value.optDouble("positionZ", 0.0),
+            rotationDegrees = value.optDouble("rotationZDegrees", value.optDouble("rotationDegrees", 0.0)),
+            rotationXDegrees = value.optDouble("rotationXDegrees", 0.0),
+            rotationYDegrees = value.optDouble("rotationYDegrees", 0.0),
+            scaleX = value.optDouble("scaleX", 1.0),
+            scaleY = value.optDouble("scaleY", 1.0),
+            scaleZ = value.optDouble("scaleZ", 1.0),
+        )
+    )
+}
+
+
 internal fun parseViewerObjectSelection(payload: String): ViewerObjectSelection {
     val json = JSONObject(payload)
     return ViewerObjectSelection(
@@ -245,6 +270,7 @@ private class ViewerJavascriptBridge(
     private val onReadyCallback: () -> Unit,
     private val onSceneStateCallback: (ViewerSceneState) -> Unit,
     private val onObjectSelectedCallback: (ViewerObjectSelection) -> Unit,
+    private val onObjectTransformChangedCallback: (ViewerObjectTransformChange) -> Unit,
     private val onToolpathSelectionCallback: (ViewerToolpathSelection?) -> Unit,
     private val onErrorCallback: (String) -> Unit,
 ) {
@@ -284,6 +310,15 @@ private class ViewerJavascriptBridge(
             }
             .onFailure { error ->
                 mainHandler.post { onErrorCallback(error.message ?: "Invalid object selection") }
+            }
+    }
+
+    @JavascriptInterface
+    fun onObjectTransformChanged(payload: String) {
+        runCatching { parseViewerObjectTransformChange(payload) }
+            .onSuccess { change -> mainHandler.post { onObjectTransformChangedCallback(change) } }
+            .onFailure { error ->
+                mainHandler.post { onErrorCallback(error.message ?: "Invalid object transform") }
             }
     }
 
@@ -331,6 +366,7 @@ fun ModelViewer(
     modelObjects: List<ViewerModelObject> = emptyList(),
     selectedObjectId: String? = null,
     onObjectSelected: (ViewerObjectSelection) -> Unit = {},
+    onObjectTransformChanged: (ViewerObjectTransformChange) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val viewerLanguage = "en"
@@ -342,6 +378,7 @@ fun ModelViewer(
     val rendererGeneration = rendererLifecycle.generation
     val currentOnSceneState by rememberUpdatedState(onSceneState)
     val currentOnObjectSelected by rememberUpdatedState(onObjectSelected)
+    val currentOnObjectTransformChanged by rememberUpdatedState(onObjectTransformChanged)
     val currentOnToolpathSelection by rememberUpdatedState(onToolpathSelection)
     val currentOnError by rememberUpdatedState(onError)
     val bridge = remember(rendererGeneration) {
@@ -351,6 +388,7 @@ fun ModelViewer(
             },
             onSceneStateCallback = { currentOnSceneState(it) },
             onObjectSelectedCallback = { currentOnObjectSelected(it) },
+            onObjectTransformChangedCallback = { currentOnObjectTransformChanged(it) },
             onToolpathSelectionCallback = { currentOnToolpathSelection(it) },
             onErrorCallback = { currentOnError(it) },
         )
