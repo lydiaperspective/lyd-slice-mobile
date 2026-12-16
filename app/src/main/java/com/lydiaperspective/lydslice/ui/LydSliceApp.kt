@@ -343,6 +343,7 @@ fun LydSliceApp() {
                                 completedGcodePath = output.absolutePath
                                 sliceWarnings = result.warnings
                                 sliceDetails = buildList {
+                                    add("Profile: ${settings.material} · ${"%.2f".format(settings.layerHeightMm)} mm layers · ${settings.printSpeedMmPerSecond} mm/s · ${settings.infillPercent}% infill")
                                     result.estimatedPrintTimeSeconds?.let { seconds ->
                                         val hours = seconds / 3600
                                         val minutes = (seconds % 3600) / 60
