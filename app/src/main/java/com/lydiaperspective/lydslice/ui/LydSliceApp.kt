@@ -641,7 +641,7 @@ private fun WorkspaceScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Build plate", style = MaterialTheme.typography.titleLarge)
-                Text(printer.name + " · " + printer.bedWidthMm.toInt() + " × " + printer.bedDepthMm.toInt() + " mm",
+                Text(printer.name + " · X " + printer.bedWidthMm + " × Y " + printer.bedDepthMm + " × Z " + printer.buildHeightMm + " mm",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(onClick = onImport) {
@@ -661,8 +661,8 @@ private fun WorkspaceScreen(
                     objectId = model.id,
                     file = file,
                     transform = ModelTransform(
-                        positionX = model.xMm.toDouble(),
-                        positionY = model.yMm.toDouble(),
+                        positionX = model.xMm.toDouble() + if (printer.originAtCenter) printer.bedWidthMm / 2.0 else 0.0,
+                        positionY = model.yMm.toDouble() + if (printer.originAtCenter) printer.bedDepthMm / 2.0 else 0.0,
                         positionZ = model.zMm.toDouble(),
                         rotationXDegrees = model.rotationXDegrees.toDouble(),
                         rotationYDegrees = model.rotationYDegrees.toDouble(),
@@ -681,6 +681,7 @@ private fun WorkspaceScreen(
                     ),
                     bedWidth = printer.bedWidthMm.toDouble(),
                     bedDepth = printer.bedDepthMm.toDouble(),
+                    bedHeight = printer.buildHeightMm.toDouble(),
                     mode = ViewerMode.MODEL,
                     toolpathProgress = previewProgress,
                     darkTheme = true,
@@ -694,8 +695,8 @@ private fun WorkspaceScreen(
                     onObjectTransformChanged = { change ->
                         models.firstOrNull { it.id == change.objectId }?.let { model ->
                             onModelChange(model.copy(
-                                xMm = change.transform.positionX.toFloat(),
-                                yMm = change.transform.positionY.toFloat(),
+                                xMm = (change.transform.positionX - if (printer.originAtCenter) printer.bedWidthMm / 2.0 else 0.0).toFloat(),
+                                yMm = (change.transform.positionY - if (printer.originAtCenter) printer.bedDepthMm / 2.0 else 0.0).toFloat(),
                                 zMm = change.transform.positionZ.toFloat(),
                                 rotationXDegrees = change.transform.rotationXDegrees.toFloat(),
                                 rotationYDegrees = change.transform.rotationYDegrees.toFloat(),
