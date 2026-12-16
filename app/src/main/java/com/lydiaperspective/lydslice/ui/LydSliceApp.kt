@@ -704,7 +704,8 @@ private fun WorkspaceScreen(
                         }
                     }
                 )
-            } else {                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+            } else {
+                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.ViewInAr, contentDescription = null, modifier = Modifier.size(52.dp))
                         Spacer(Modifier.height(12.dp))
