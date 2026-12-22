@@ -50,7 +50,7 @@ data class PrintProfile(
 
 /**
  * Machine-level configuration inspired by Cura's Printer / Extruder settings.
- * The built-in R1+ axis limits follow the installed ctkjose firmware config.
+ * The built-in R1+ axis limits follow LYD Marlin 2.1.3.
  * The actual printable bed/protector footprint must be measured separately.
  */
 data class PrinterProfile(
@@ -75,8 +75,9 @@ data class PrinterProfile(
     val gantryHeightMm: Float = 0f,
     val maxNozzleTemperatureC: Int = 290,
     val maxBedTemperatureC: Int = 100,
-    /** Positive magnitude in mm; emitted as M565 Z-negative for R1+ firmware. */
+    /** Legacy SRAMP M565 positive magnitude. Modern Marlin keeps M851 in EEPROM. */
     val zProbeOffsetMm: Float = 0f,
+    val firmwareMode: String = MarlinRoboProfile.GENERIC_MODE,
     val startGcode: String = "",
     /** Optional post-levelling purge / wipe moves. Must only use verified safe coordinates. */
     val nozzlePrepGcode: String = "",

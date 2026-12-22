@@ -81,7 +81,7 @@ class UsbPrintService : Service() {
                 UsbPrinterRuntime.message.value = "Resuming G-code transfer…"
                 updateNotification()
             }
-            ACTION_STOP -> stopPrint(startId)
+            ACTION_STOP -> if (UsbPrinterRuntime.isPrinting.value) stopPrint(startId) else stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -104,8 +104,14 @@ class UsbPrintService : Service() {
     }
 
     private fun startPrint(file: File, startAfterCommands: Int, startId: Int) {
+        if (!UsbPrinterRuntime.tryBeginPrint()) {
+            UsbPrinterRuntime.error.value = "Printer is disconnected or busy with bed alignment."
+            releaseWakeLock()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return
+        }
         UsbPrinterRuntime.error.value = null
-        UsbPrinterRuntime.isPrinting.value = true
         UsbPrinterRuntime.isPaused.value = false
         UsbPrinterRuntime.pauseState.value = false
         UsbPrinterRuntime.progress.value = 0f

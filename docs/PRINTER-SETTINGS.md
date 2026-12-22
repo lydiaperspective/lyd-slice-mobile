@@ -19,15 +19,15 @@ The Printer tab uses a machine-profile model inspired by UltiMaker Cura's machin
 
 ### Robo 3D R1 Plus
 
-The initial R1 Plus preset is a starting point:
-- Firmware axis travel of X 240 × Y 254 × Z 240 mm; this is not confirmation of the protected bed's usable printable footprint
+The modern LYD R1 Plus preset is a starting point:
+- LYD Marlin 2.1.3 axis travel of X 220 × Y 220 × Z 200 mm; this is not confirmation of the protected bed's usable printable footprint
 - Rectangular build plate
 - Heated bed
 - Single extruder
 - 0.4 mm nozzle
 - 1.75 mm filament
-- Marlin G-code flavor (confirm against the firmware installed on the actual printer)
-- 290°C hotend and 110°C bed limits are firmware configuration ceilings, not recommended print temperatures
+- Marlin 2 G-code flavor (confirm against the firmware installed on the actual printer)
+- 260°C hotend and 100°C bed limits are configured target ceilings, not recommended print temperatures
 
 The firmware axis limits come from the installed R1+ firmware configuration. Measure the protected bed's actual usable surface and verify unobstructed travel on the specific printer before printing near the edges. R1 Plus machines may have been modified.
 

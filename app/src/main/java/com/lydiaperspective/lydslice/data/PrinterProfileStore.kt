@@ -11,57 +11,24 @@ object PrinterProfileStore {
 
     fun builtInProfiles(): List<PrinterProfile> = listOf(
         PrinterProfile(
-            id = "robo3d-r1-plus",
-            name = "Robo 3D R1 Plus",
-            // Robo R1+ OctoPrint axis mapping: X=9 in, Y=10 in, Z=8 in.
-            // The physical Y bed is nominally 254 mm, but reserve the rear 14 mm:
-            // Marlin's R1+ reference uses a 240 mm build dimension on its shorter axis,
-            // and this printer has already shown rear-edge overtravel with the full bed depth.
-            // Keep Y=0 at the front; the usable Y range is 0..240 mm.
-            bedWidthMm = 228.6f,
-            bedDepthMm = 240f,
-            buildHeightMm = 203.2f,
+            id = MarlinRoboProfile.ID,
+            name = "Robo 3D R1 Plus · LYD Marlin 2.1.3",
+            bedWidthMm = 220f,
+            bedDepthMm = 220f,
+            buildHeightMm = 200f,
             buildPlateShape = "Rectangular",
             heatedBed = true,
             nozzleDiametersMm = listOf(0.4f),
             activeNozzleDiameterMm = 0.4f,
             filamentDiameterMm = 1.75f,
             extruderCount = 1,
-            // The firmware is Marlin-derived. Cura calls its dialect RepRap (Marlin/Sprinter);
-            // OrcaSlicer exposes the compatible legacy Marlin flavor, not that Cura label.
-            gcodeFlavor = "Marlin",
-            maxNozzleTemperatureC = 290,
-            maxBedTemperatureC = 110,
-            zProbeOffsetMm = 1.0f,
-            startGcode = """ 
-                ; Robo 3D R1+ start sequence
-                G21 ; Use millimeters
-                G90 ; Absolute XYZ positioning
-                M83 ; Relative extrusion
-                M140 S[bed_temperature_initial_layer_single]
-                M104 S[nozzle_temperature_initial_layer]
-                M190 S[bed_temperature_initial_layer_single]
-                M109 S[nozzle_temperature_initial_layer]
-                G28 ; Home all axes
-                G29 ; Run R1+ firmware bed leveling
-                G92 E0 ; Reset extrusion distance
-            """.trimIndent(),
-            nozzlePrepGcode = """
-                ; Prime the nozzle along the front edge of the bed (verify this path is clear)
-                G1 Z5 F3000
-                G1 X5 Y5 F5000
-                G1 Z0.3 F300
-                G1 X80 E3 F600
-                G1 E-1 F1800
-                G1 Z5 F3000
-            """.trimIndent(),
-            endGcode = """
-                ; Robo 3D R1+ end sequence
-                M104 S0 ; Turn off hotend
-                M140 S0 ; Turn off heated bed
-                M107 ; Turn off part cooling fan
-                M84 ; Disable motors
-            """.trimIndent(),
+            gcodeFlavor = "Marlin 2",
+            maxNozzleTemperatureC = MarlinRoboProfile.MAX_NOZZLE_C,
+            maxBedTemperatureC = MarlinRoboProfile.MAX_BED_C,
+            firmwareMode = MarlinRoboProfile.FIRMWARE_MODE,
+            startGcode = MarlinRoboProfile.start,
+            nozzlePrepGcode = MarlinRoboProfile.prime,
+            endGcode = MarlinRoboProfile.end,
             isBuiltIn = true
         ),
         PrinterProfile(
@@ -127,6 +94,7 @@ object PrinterProfileStore {
         .put("maxNozzleTemperatureC", maxNozzleTemperatureC)
         .put("maxBedTemperatureC", maxBedTemperatureC)
         .put("zProbeOffsetMm", zProbeOffsetMm.toDouble())
+        .put("firmwareMode", firmwareMode)
         .put("startGcode", startGcode)
         .put("nozzlePrepGcode", nozzlePrepGcode)
         .put("endGcode", endGcode)
@@ -158,6 +126,10 @@ object PrinterProfileStore {
             maxNozzleTemperatureC = optInt("maxNozzleTemperatureC", 290),
             maxBedTemperatureC = optInt("maxBedTemperatureC", 100),
             zProbeOffsetMm = optDouble("zProbeOffsetMm", 0.0).toFloat(),
+            // Preserve old custom profiles rather than silently converting their scripts.
+            firmwareMode = optString("firmwareMode",
+                if (optDouble("zProbeOffsetMm", 0.0) > 0.0) MarlinRoboProfile.LEGACY_MODE
+                else MarlinRoboProfile.GENERIC_MODE),
             startGcode = optString("startGcode", ""),
             nozzlePrepGcode = optString("nozzlePrepGcode", ""),
             endGcode = optString("endGcode", "")

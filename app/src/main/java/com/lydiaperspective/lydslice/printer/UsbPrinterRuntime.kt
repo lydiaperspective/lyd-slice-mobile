@@ -17,6 +17,23 @@ object UsbPrinterRuntime {
 
     val isConnected = MutableStateFlow(false)
     val isPrinting = MutableStateFlow(false)
+    val isCalibrating = MutableStateFlow(false)
+    val calibration = MutableStateFlow(BedCalibrationState())
+
+    @Synchronized
+    fun tryBeginCalibration(): Boolean {
+        if (!isConnected.value || isPrinting.value || isCalibrating.value) return false
+        isCalibrating.value = true
+        return true
+    }
+
+    @Synchronized
+    fun tryBeginPrint(): Boolean {
+        if (!isConnected.value || isCalibrating.value || isPrinting.value) return false
+        isPrinting.value = true
+        return true
+    }
+
     val isPaused = MutableStateFlow(false)
     val progress = MutableStateFlow(0f)
     val message = MutableStateFlow("No print transfer running")

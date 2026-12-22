@@ -94,6 +94,7 @@ fun UsbPrintScreen(
         }
     }
     val isPrinting by UsbPrinterRuntime.isPrinting.collectAsState()
+    val isCalibrating by UsbPrinterRuntime.isCalibrating.collectAsState()
     val printProgress by UsbPrinterRuntime.progress.collectAsState()
     val currentLayer by UsbPrinterRuntime.currentLayer.collectAsState()
     val totalLayers by UsbPrinterRuntime.totalLayers.collectAsState()
@@ -151,6 +152,10 @@ fun UsbPrintScreen(
     }
 
     fun startBackgroundPrint(file: File, resumeCount: Int = 0) {
+        if (UsbPrinterRuntime.isCalibrating.value) {
+            connectionError = "Bed alignment owns the USB printer. Wait for completion."
+            return
+        }
         val intent = Intent(context, UsbPrintService::class.java)
             .setAction(UsbPrintService.ACTION_START)
             .putExtra(UsbPrintService.EXTRA_GCODE_PATH, file.absolutePath)
@@ -188,9 +193,9 @@ fun UsbPrintScreen(
         }
     }
 
-    SideEffect { hostView.keepScreenOn = isPrinting }
+    SideEffect { hostView.keepScreenOn = isPrinting || isCalibrating }
     DisposableEffect(connection) {
-        onDispose { hostView.keepScreenOn = false }
+        onDispose { hostView.keepScreenOn = UsbPrinterRuntime.isCalibrating.value }
     }
     LaunchedEffect(Unit) {
         devices = connection.availableDevices()
@@ -210,9 +215,9 @@ fun UsbPrintScreen(
         }
     }
 
-    LaunchedEffect(connected, isPrinting) {
-        if (connected && !isPrinting) {
-            while (connected && !isPrinting) {
+    LaunchedEffect(connected, isPrinting, isCalibrating) {
+        if (connected && !isPrinting && !isCalibrating) {
+            while (connected && !isPrinting && !isCalibrating) {
                 runCatching { connection.queryTemperature() }
                 delay(5_000L)
             }
@@ -272,7 +277,7 @@ fun UsbPrintScreen(
                 Button(onClick = {
                     showStartConfirmation = false
                     val file = gcodeFile ?: return@Button
-                    if (!connected || isPrinting) return@Button
+                    if (!connected || isPrinting || isCalibrating) return@Button
                     connectionError = null
                     startBackgroundPrint(file)
                 }) { Text("Start transfer") }
@@ -322,7 +327,7 @@ fun UsbPrintScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = connected && gcodeFile != null && resumeCount != null &&
+                    enabled = connected && !isPrinting && !isCalibrating && gcodeFile != null && resumeCount != null &&
                         resumeCount in 1 until totalCommands,
                     onClick = {
                         showContinueConfirmation = false
@@ -388,7 +393,7 @@ fun UsbPrintScreen(
                                 else "Found " + devices.size + " USB serial device(s)."
                         }) { Text("Refresh devices") }
                         if (connected) {
-                            Button(enabled = !isPrinting, onClick = {
+                            Button(enabled = !isPrinting && !isCalibrating, onClick = {
                                 scope.launch {
                                     connection.disconnect()
                                     status = "Disconnected"
@@ -408,7 +413,7 @@ fun UsbPrintScreen(
                             device.productId.toString(16).uppercase() + " · " + device.deviceName,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (!connected) {
+                    if (!connected && !isCalibrating) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -475,14 +480,14 @@ fun UsbPrintScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = connected && !isPrinting, onClick = {
+                        OutlinedButton(enabled = connected && !isPrinting && !isCalibrating, onClick = {
                             scope.launch {
                                 runCatching { connection.queryFirmware() }
                                     .onSuccess { status = it.joinToString(" · ").take(400) }
                                     .onFailure { connectionError = it.message ?: "Firmware query failed." }
                             }
                         }) { Text("Identify (M115)") }
-                        OutlinedButton(enabled = connected && !isPrinting, onClick = {
+                        OutlinedButton(enabled = connected && !isPrinting && !isCalibrating, onClick = {
                             scope.launch {
                                 runCatching { connection.queryTemperature() }
                                     .onSuccess { status = it.joinToString(" · ").take(400) }
@@ -608,11 +613,11 @@ fun UsbPrintScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = { pendingHome = "XY" }
                         ) { Text("Home X / Y") }
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = { pendingHome = "Z" }
                         ) { Text("Home Z") }
                     }
@@ -634,7 +639,7 @@ fun UsbPrintScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Spacer(Modifier.weight(1f))
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = {
                                 scope.launch {
                                     manualControlBusy = true
@@ -657,7 +662,7 @@ fun UsbPrintScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = {
                                 scope.launch {
                                     manualControlBusy = true
@@ -678,7 +683,7 @@ fun UsbPrintScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("X −  ←") }
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = {
                                 scope.launch {
                                     manualControlBusy = true
@@ -702,7 +707,7 @@ fun UsbPrintScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Spacer(Modifier.weight(1f))
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = {
                                 scope.launch {
                                     manualControlBusy = true
@@ -726,7 +731,7 @@ fun UsbPrintScreen(
                     Text("Z movement", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = {
                                 scope.launch {
                                     manualControlBusy = true
@@ -747,7 +752,7 @@ fun UsbPrintScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("Z +  ↑") }
                         OutlinedButton(
-                            enabled = connected && !isPrinting && !manualControlBusy,
+                            enabled = connected && !isPrinting && !isCalibrating && !manualControlBusy,
                             onClick = {
                                 scope.launch {
                                     manualControlBusy = true
@@ -779,7 +784,7 @@ fun UsbPrintScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("G-code file", style = MaterialTheme.typography.titleMedium)
                     if (currentGcodePath != null && File(currentGcodePath).isFile) {
-                        OutlinedButton(enabled = !isPrinting, onClick = {
+                        OutlinedButton(enabled = !isPrinting && !isCalibrating, onClick = {
                             gcodeFile = File(currentGcodePath)
                             loadToolpath(File(currentGcodePath))
                             gcodeName = File(currentGcodePath).name
@@ -787,7 +792,7 @@ fun UsbPrintScreen(
                             connectionError = null
                         }) { Text("Use current slice: " + File(currentGcodePath).name) }
                     }
-                    OutlinedButton(enabled = !isPrinting, onClick = {
+                    OutlinedButton(enabled = !isPrinting && !isCalibrating, onClick = {
                         gcodePicker.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     }) { Text("Choose G-code file") }
                     Text(gcodeName ?: "No G-code file selected", style = MaterialTheme.typography.bodySmall)
@@ -843,16 +848,16 @@ fun UsbPrintScreen(
                         placeholder = { Text(acknowledgedCommands.toString()) },
                         supportingText = { Text("Use the last acknowledged count as a starting point; adjust only if you know the printer's queued motion state.") },
                         singleLine = true,
-                        enabled = !isPrinting,
+                        enabled = !isPrinting && !isCalibrating,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            enabled = connected && gcodeFile != null && !isPrinting,
+                            enabled = connected && gcodeFile != null && !isPrinting && !isCalibrating,
                             onClick = { showStartConfirmation = true }
                         ) { Text("Start print") }
                         OutlinedButton(
-                            enabled = connected && gcodeFile != null && !isPrinting &&
+                            enabled = connected && gcodeFile != null && !isPrinting && !isCalibrating &&
                                 (resumeAvailable || acknowledgedCommands > 0) &&
                                 selectedGcodeFingerprint != null && selectedGcodeFingerprint == resumeGcodeFingerprint &&
                                 resumeAfterCommands.toIntOrNull()?.let { it in 1 until totalCommands } == true,

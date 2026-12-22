@@ -47,6 +47,8 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
     val scope = rememberCoroutineScope()
     val connection = remember(context) { UsbPrinterRuntime.connection(context) }
     val connected by UsbPrinterRuntime.isConnected.collectAsState()
+    val printing by UsbPrinterRuntime.isPrinting.collectAsState()
+    val scanning by UsbPrinterRuntime.isCalibrating.collectAsState()
     var running by remember { mutableStateOf(false) }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Connect the printer in the Print tab, then run the read-only checks.") }
@@ -145,7 +147,7 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                         }
                     }
                 },
-                enabled = connected && !running,
+                enabled = connected && !running && !printing && !scanning,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (running) CircularProgressIndicator() else Text("Run read-only diagnostics")
@@ -253,7 +255,7 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Bed level assessment", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Record the measured nozzle-to-bed gap at five points after the printer is safely positioned at each point. Use the same feeler gauge or measuring method and units at every point; do not force the gauge or nozzle. This stage does not move the printer or run an unverified G29/probe routine.",
+                        "Record the measured nozzle-to-bed gap at five points after the printer is safely positioned at each point. Use the same feeler gauge or measuring method and units at every point; do not force the gauge or nozzle. This manual assessment does not move the printer. Use Automatic bed alignment above for a supervised G29 scan on the LYD firmware.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -261,7 +263,7 @@ internal fun PrinterCalibrationPanel(profile: PrinterProfile) {
                         OutlinedTextField(
                             value = bedMeasurements[index],
                             onValueChange = { value ->
-                                if (value.isBlank() || value.matches(Regex("[0-9]{0,3}(?:\\\\.[0-9]{0,3})?"))) {
+                                if (value.isBlank() || value.matches(Regex("[0-9]{0,3}(?:\\.[0-9]{0,3})?"))) {
                                     bedMeasurements[index] = value
                                 }
                             },

@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import com.lydiaperspective.lydslice.data.PrinterProfile
 import com.lydiaperspective.lydslice.data.PrintSettings
+import com.lydiaperspective.lydslice.data.MarlinRoboProfile
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -190,6 +191,22 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
         require(settings.wallCount in 1..20 && settings.topBottomLayers in 0..30) {
             "Wall and top/bottom layer counts are outside supported ranges."
         }
+        if (printer.firmwareMode == MarlinRoboProfile.FIRMWARE_MODE) {
+            require(printer.bedWidthMm <= 220f && printer.bedDepthMm <= 220f &&
+                printer.buildHeightMm <= 200f && !printer.originAtCenter) {
+                "LYD Marlin 2.1.3 travel is limited to 220 × 220 × 200 mm with a front-left origin."
+            }
+            require(settings.nozzleTemperatureC <= MarlinRoboProfile.MAX_NOZZLE_C &&
+                settings.bedTemperatureC <= MarlinRoboProfile.MAX_BED_C) {
+                "Temperature exceeds the LYD Marlin target limits."
+            }
+            require(settings.printSpeedMmPerSecond <= MarlinRoboProfile.MAX_XY_SPEED) {
+                "Speed exceeds the LYD Marlin XY feedrate limit."
+            }
+            require(!Regex("(?im)^\\s*M565\\b").containsMatchIn(printer.startGcode + "\n" + printer.nozzlePrepGcode)) {
+                "M565 is legacy SRAMP syntax. Keep the calibrated M851 in printer EEPROM instead."
+            }
+        }
         require(printer.gcodeFlavor.lowercase(Locale.ROOT) != "other") {
             "Choose a specific G-code flavor. The generic 'Other' option cannot be mapped safely to OrcaSlicer."
         }
@@ -267,6 +284,11 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
             "support_speed",
             "support_interface_speed"
         ).forEach { key -> setIfSupported(key, settings.printSpeedMmPerSecond.toString()) }
+        if (printer.firmwareMode == MarlinRoboProfile.FIRMWARE_MODE) {
+            MarlinRoboProfile.motionSettings(settings).forEach { (key, value) -> setIfSupported(key, value) }
+            // Estimate with firmware limits without emitting M201/M203/M205 that overwrite EEPROM tuning.
+            setIfSupported("machine_limits_usage", "time_estimate_only")
+        }
         set("initial_layer_speed", settings.initialLayerSpeedMmPerSecond.toString())
         set("initial_layer_infill_speed", settings.initialLayerInfillSpeedMmPerSecond.toString())
         // Some pinned Orca Mobile engine builds do not expose this option.
@@ -313,10 +335,10 @@ class OrcaSlicerEngine(private val context: Context) : SlicingEngine {
             }
         }
         if (printer.startGcode.isNotBlank()) {
-            // ctkjose/R1PLUSFIRMWARE defines a 1 mm probe offset by default and
-            // implements M565. Emit the configured offset before G28, which applies it.
+            // Only the explicitly legacy SRAMP profile emits M565. Modern Marlin
+            // must retain the printer's independently calibrated M851 value.
             val startGcode = buildString {
-                if (printer.zProbeOffsetMm > 0f) {
+                if (printer.firmwareMode == MarlinRoboProfile.LEGACY_MODE && printer.zProbeOffsetMm > 0f) {
                     append("M565 Z-")
                     append(decimal(printer.zProbeOffsetMm.toDouble()))
                     append("\n")

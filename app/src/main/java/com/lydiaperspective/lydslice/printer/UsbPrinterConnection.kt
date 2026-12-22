@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader
@@ -85,6 +86,7 @@ class UsbPrinterConnection(context: Context) : Closeable {
      * The selected rate is persisted only after a complete firmware acknowledgement.
      */
     suspend fun connect(device: UsbDevice, preferredBaudRate: Int, autoDetect: Boolean = true): Int = withContext(Dispatchers.IO) {
+        check(!UsbPrinterRuntime.isCalibrating.value) { "Bed alignment is running." }
         check(usbManager.hasPermission(device)) {
             "Android USB permission has not been granted. Approve the USB prompt and tap Connect again."
         }
@@ -215,36 +217,56 @@ class UsbPrinterConnection(context: Context) : Closeable {
 
     private fun timeoutForCommand(command: String): Long = when (command.trim().substringBefore(' ').uppercase()) {
         "M109", "M190" -> 15 * 60 * 1_000L
-        "G28", "G29" -> 3 * 60 * 1_000L
+        "G28", "G29" -> 5 * 60 * 1_000L
         "M400" -> 2 * 60 * 1_000L
         else -> COMMAND_TIMEOUT_MS
     }
 
-    suspend fun sendCommand(command: String, timeoutMs: Long = timeoutForCommand(command)): List<String> =
-        commandMutex.withLock {
-            withContext(Dispatchers.IO) {
-                val serial = port ?: error("Printer is not connected.")
-                check(running.get()) { "USB serial connection is not active." }
-                val clean = command.trim()
-                require(clean.isNotEmpty() && !clean.contains('\n') && !clean.contains('\r')) {
-                    "Expected exactly one G-code command."
-                }
-                while (incoming.tryReceive().isSuccess) { }
-                appendLog("→ " + clean)
-                serial.write((clean + "\n").toByteArray(Charset.forName("US-ASCII")), WRITE_TIMEOUT_MS)
-                val replies = mutableListOf<String>()
-                withTimeout(timeoutMs) {
-                    while (true) {
-                        val reply = incoming.receive()
-                        replies += reply
-                        if (reply.startsWith("Resend:", true) ||
-                            reply.startsWith("Error:", true) || reply.startsWith("!!")
-                        ) error("Printer reported: " + reply)
-                        if (Pattern.matches("(?i)^ok(?:\\s.*)?$", reply)) break
-                    }
-                }
-                replies
+    suspend fun sendCommand(command: String, timeoutMs: Long = timeoutForCommand(command)): List<String> {
+        check(!UsbPrinterRuntime.isCalibrating.value) { "Bed alignment owns the USB connection." }
+        return commandMutex.withLock {
+            check(!UsbPrinterRuntime.isCalibrating.value) { "Bed alignment owns the USB connection." }
+            exchange(command, timeoutMs)
+        }
+    }
+
+    /** Hold the transport for an entire calibration sequence; no polling,
+     * printing, or manual commands can be interleaved between its steps. */
+    internal suspend fun <T> withCalibrationCommands(
+        block: suspend (suspend (String) -> List<String>) -> T
+    ): T = commandMutex.withLock {
+        check(UsbPrinterRuntime.isCalibrating.value && !UsbPrinterRuntime.isPrinting.value)
+        block { command -> exchange(command, timeoutForCommand(command)) }
+    }
+
+    private suspend fun exchange(command: String, timeoutMs: Long): List<String> =
+        withContext(Dispatchers.IO) {
+            val serial = port ?: error("Printer is not connected.")
+            check(running.get()) { "USB serial connection is not active." }
+            val clean = command.trim()
+            require(clean.isNotEmpty() && !clean.contains('\n') && !clean.contains('\r')) {
+                "Expected exactly one G-code command."
             }
+            while (incoming.tryReceive().isSuccess) { }
+            appendLog("→ " + clean)
+            serial.write((clean + "\n").toByteArray(Charset.forName("US-ASCII")), WRITE_TIMEOUT_MS)
+            val replies = mutableListOf<String>()
+            withTimeout(timeoutMs) {
+                while (true) {
+                    val reply = withTimeoutOrNull(1_000L) { incoming.receive() }
+                    if (reply == null) {
+                        check(running.get()) { "USB connection was lost while waiting for the printer." }
+                        continue
+                    }
+                    replies += reply
+                    if (reply.startsWith("Resend:", true) ||
+                        reply.startsWith("Error:", true) || reply.startsWith("!!") ||
+                        reply.startsWith("echo:Unknown command", true)
+                    ) error("Printer reported: " + reply)
+                    if (Pattern.matches("(?i)^ok(?:\\s.*)?$", reply)) break
+                }
+            }
+            replies
         }
 
     suspend fun queryFirmware(): List<String> = sendCommand("M115")
@@ -359,6 +381,17 @@ class UsbPrinterConnection(context: Context) : Closeable {
     }
 
     suspend fun disconnect() = withContext(Dispatchers.IO) {
+        check(!UsbPrinterRuntime.isCalibrating.value) { "Bed alignment is running." }
+        disconnectPort()
+    }
+
+    /** A failed/timeout command can leave an outstanding stale acknowledgement.
+     * Invalidate the connection rather than treating later replies as safe. */
+    internal suspend fun invalidateCalibrationConnection() = withContext(Dispatchers.IO) {
+        disconnectPort()
+    }
+
+    private fun disconnectPort() {
         running.set(false)
         runCatching { port?.close() }
         runCatching { usbConnection?.close() }

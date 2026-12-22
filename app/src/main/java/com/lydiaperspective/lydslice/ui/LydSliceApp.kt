@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,6 +87,7 @@ import com.lydiaperspective.lydslice.data.ModelPlacement
 import com.lydiaperspective.lydslice.data.PrintProfile
 import com.lydiaperspective.lydslice.data.PrintProfileStore
 import com.lydiaperspective.lydslice.data.PrintSettings
+import com.lydiaperspective.lydslice.data.MarlinRoboProfile
 import com.lydiaperspective.lydslice.data.PrinterProfile
 import com.lydiaperspective.lydslice.data.PrinterProfileStore
 import java.util.UUID
@@ -98,6 +100,14 @@ private enum class AppTab(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LydSliceApp() {
+    val calibrationRunning by com.lydiaperspective.lydslice.printer.UsbPrinterRuntime.isCalibrating.collectAsState()
+    val calibrationView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(calibrationRunning) {
+        if (calibrationRunning) calibrationView.keepScreenOn = true
+        onDispose {
+            if (calibrationRunning) calibrationView.keepScreenOn = false
+        }
+    }
     var selectedTab by remember { mutableStateOf(AppTab.Workspace) }
     val models = remember { mutableStateListOf<ModelPlacement>() }
     val localModelFiles = remember { mutableStateMapOf<String, File>() }
@@ -133,7 +143,6 @@ fun LydSliceApp() {
             }
         }
     }
-    val builtInProfiles = remember { PrintProfileStore.builtInProfiles() }
     val builtInPrinterProfiles = remember { PrinterProfileStore.builtInProfiles() }
     val customPrinterProfiles = remember {
         mutableStateListOf<PrinterProfile>().apply { addAll(PrinterProfileStore.loadCustom(context)) }
@@ -142,6 +151,9 @@ fun LydSliceApp() {
         mutableStateOf((builtInPrinterProfiles + customPrinterProfiles).firstOrNull {
             it.id == PrinterProfileStore.selectedId(context)
         } ?: builtInPrinterProfiles.first())
+    }
+    val builtInProfiles = remember(activePrinter.firmwareMode) {
+        PrintProfileStore.builtInProfiles(activePrinter.firmwareMode == MarlinRoboProfile.FIRMWARE_MODE)
     }
     val customProfiles = remember(activePrinter.id) {
         mutableStateListOf<PrintProfile>().apply {
@@ -1459,6 +1471,9 @@ private fun PrinterScreen(
             )
         }
         item {
+            BedAlignmentPanel(profile)
+        }
+        item {
             PrinterCalibrationPanel(profile)
         }
         item {
@@ -1466,8 +1481,8 @@ private fun PrinterScreen(
             PrinterNumberField("X width (mm)", profile.bedWidthMm) { onProfileChange(profile.copy(bedWidthMm = it.coerceAtLeast(1f))) }
             PrinterNumberField("Y depth (mm)", profile.bedDepthMm) { onProfileChange(profile.copy(bedDepthMm = it.coerceAtLeast(1f))) }
             PrinterNumberField("Z height (mm)", profile.buildHeightMm) { onProfileChange(profile.copy(buildHeightMm = it.coerceAtLeast(1f))) }
-            if (profile.id == "robo3d-r1-plus") Text(
-                "Firmware axis travel is X 240 × Y 254 × Z 240 mm. The XY values here are only a provisional print-area envelope: measure the protected bed's usable surface and set X/Y to that area before printing near the edges.",
+            if (profile.firmwareMode == MarlinRoboProfile.FIRMWARE_MODE) Text(
+                "LYD Marlin axis travel is X 220 × Y 220 × Z 200 mm. The XY values here are only a provisional print-area envelope: measure the protected bed's usable surface and set X/Y to that area before printing near the edges.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
@@ -1487,8 +1502,8 @@ private fun PrinterScreen(
             ProfileSwitch("Heated build volume / chamber", profile.heatedBuildVolume) { onProfileChange(profile.copy(heatedBuildVolume = it)) }
             if (!profile.heatedBed) Text("This printer has no heated bed. Bed temperature must not be used by generated machine code.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            if (profile.name.startsWith("Robo 3D R1 Plus", ignoreCase = true)) Text(
-                "Published Marlin R1+ nominal build volume: 240 × 254 × 240 mm. Verify unobstructed usable travel on your physical printer before using the full limits.",
+            if (profile.firmwareMode == MarlinRoboProfile.LEGACY_MODE) Text(
+                "Legacy SRAMP profile. Do not use these travel settings with the new LYD Marlin firmware.",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
             )
         }
@@ -1535,14 +1550,14 @@ private fun PrinterScreen(
             PrinterNumberField("Maximum bed temperature (°C)", profile.maxBedTemperatureC.toFloat()) {
                 onProfileChange(profile.copy(maxBedTemperatureC = it.toInt().coerceIn(0, 200)))
             }
-            PrinterNumberField("Firmware Z-probe offset (mm)", profile.zProbeOffsetMm) {
-                onProfileChange(profile.copy(zProbeOffsetMm = it.coerceIn(0f, 10f)))
+            if (profile.firmwareMode == MarlinRoboProfile.LEGACY_MODE) {
+                PrinterNumberField("Legacy M565 Z-probe offset magnitude (mm)", profile.zProbeOffsetMm) {
+                    onProfileChange(profile.copy(zProbeOffsetMm = it.coerceIn(0f, 10f)))
+                }
+                Text("Legacy SRAMP only. If you upgraded to LYD Marlin 2.1.3, select the updated built-in printer profile, then copy your custom print settings.")
+            } else if (profile.firmwareMode == MarlinRoboProfile.FIRMWARE_MODE) {
+                Text("LYD Marlin: the calibrated M851 probe offset is stored on the printer. Start G-code does not change it. Motion limits: XY 150, Z 5, E 25 mm/s; print/travel acceleration 800/1000 mm/s².")
             }
-            Text(
-                "For the R1+ firmware this is emitted as M565 Z-negative before G28. The firmware repository sets a 1 mm default; recalibrate if the first-layer height is incorrect.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         item {
             Text("Machine settings", style = MaterialTheme.typography.titleLarge)
@@ -1572,7 +1587,7 @@ private fun PrinterScreen(
                 modifier = Modifier.fillMaxWidth(), label = { Text("Machine start G-code") }, minLines = 4)
             OutlinedTextField(profile.nozzlePrepGcode, { onProfileChange(profile.copy(nozzlePrepGcode = it)) },
                 modifier = Modifier.fillMaxWidth(), label = { Text("Nozzle purge / wipe G-code (optional)") }, minLines = 3)
-            Text(if (profile.id == "robo3d-r1-plus")
+            Text(if (profile.firmwareMode == MarlinRoboProfile.FIRMWARE_MODE)
                 "The R1+ preset includes a front-edge purge line (X5–80, Y5). Verify that path is over the usable bed surface and clear of clips before printing; adjust it here if your bed/protector differs. No cleaning brush is assumed."
                 else "This runs after the start sequence. Only enter moves for a verified clear area or an installed wipe brush. No physical nozzle brush is assumed.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

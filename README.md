@@ -74,15 +74,19 @@ The Gradle wrapper JAR is not included in this initial scaffold. If Gradle is in
 
 ## Print profiles and tuning
 
-The settings screen includes built-in Robo R1 Plus starting profiles for PLA balanced/detail/draft and ABS low-cooling use, plus editable custom profiles saved on the device. A quality-versus-speed control adjusts layer height and print speed together, and printer/material-aware guidance warns about settings outside documented starting ranges. Presets are advisory starting points, not validated G-code recipes.
+The settings screen includes LYD Marlin 2.1.3 Robo R1 Plus starting profiles for 0.24 mm balanced/strong PLA, 0.30 mm fast PLA, detail and ABS low-cooling use, plus editable custom profiles saved on the device. A quality-versus-speed control adjusts layer height and print speed together, and printer/material-aware guidance warns about settings outside documented starting ranges. Presets are advisory starting points, not validated G-code recipes.
 
 See [docs/PRINTER-PROFILE.md](docs/PRINTER-PROFILE.md) for the research notes, profile values, caveats and source links.
 
 ## Printer profiles
 
-The Printer tab lets you select a built-in machine preset or create and save custom printer profiles. The initial presets include the Robo 3D R1 Plus and a generic FFF printer. Editing a built-in preset automatically creates a custom copy; it does not overwrite the original. Printer configuration includes build volume and plate geometry, heated-bed/chamber options, extruders and nozzle sizes, filament diameter, temperature ceilings, G-code flavor, printhead clearances, gantry height, and start/end G-code.
+The Printer tab lets you select a built-in machine preset or create and save custom printer profiles. The built-in Robo 3D R1 Plus preset targets LYD Marlin 2.1.3 v0.2.1 (220 × 220 × 200 mm, 250000 baud) and preserves the calibrated M851 stored in the printer. Generic FFF and saved custom profiles remain available. Editing a built-in preset automatically creates a custom copy; it does not overwrite the original. Printer configuration includes build volume and plate geometry, heated-bed/chamber options, extruders and nozzle sizes, filament diameter, temperature ceilings, G-code flavor, printhead clearances, gantry height, and start/end G-code.
 
 See [docs/PRINTER-SETTINGS.md](docs/PRINTER-SETTINGS.md) for the Cura-inspired settings list, preset caveats, and current implementation boundaries.
+
+## Automatic bed alignment
+
+Connect directly by USB in **Print**, choose **Robo 3D R1 Plus · LYD Marlin 2.1.3** in **Printer**, then open **Automatic bed alignment**. The supervised tool verifies M115, optionally heats/stabilizes the bed (60°C for PLA), homes, runs G29 and displays a color-coded 3 × 3 grid in bed orientation. It reports tilt and non-planar variation and calculates manual TR8×4 screw corrections using measured lead-screw spacing or caliper readings. The tool cannot distinguish gantry tilt from bed tilt by mesh alone, and does not independently drive the two Z motors. Power off, unplug and let the machine cool before making adjustments. See [the procedure, failure handling and tests](docs/BED-ALIGNMENT.md).
 
 ## Slicing engine and preview
 
